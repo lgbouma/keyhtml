@@ -512,11 +512,8 @@ KH.inspector = (function () {
     return l > b ? b + '–' + l : String(b);
   }
 
-  /* New builds default to Appear. A built object with no data-build-effect is a fade (older decks). */
-  function setBuild(e, n) {
-    if (!e.hasAttribute('data-build') && !e.hasAttribute('data-build-effect')) e.setAttribute('data-build-effect', 'appear');
-    e.setAttribute('data-build', String(n));
-  }
+  /* Appear is the default effect: a built object with no data-build-effect just appears. */
+  function setBuild(e, n) { e.setAttribute('data-build', String(n)); }
   function clearBuild(e) { e.removeAttribute('data-build'); e.removeAttribute('data-build-effect'); }
 
   function renderAnimate() {
@@ -529,7 +526,7 @@ KH.inspector = (function () {
         applySel(function (e) { if (v > 0) setBuild(e, v); else clearBuild(e); });
       }, { min: 0, max: 99 }), '(0 = no build)'));
       s.appendChild(row('Effect', sel([['appear', 'Appear'], ['fade', 'Fade in'], ['rise', 'Rise'], ['pop', 'Pop'], ['slide-left', 'Slide from right']],
-        function () { return el.getAttribute('data-build-effect') || (el.hasAttribute('data-build') ? 'fade' : 'appear'); }, function (v) { applySel(function (e) { e.setAttribute('data-build-effect', v); }); })));
+        function () { return el.getAttribute('data-build-effect') || 'appear'; }, function (v) { applySel(function (e) { if (v === 'appear') e.removeAttribute('data-build-effect'); else e.setAttribute('data-build-effect', v); }); })));
       var nItems = els.length === 1 ? buildItemCount(el) : 0;
       if (nItems > 1) {
         s.appendChild(row('', check('Build by bullet (one per click)', function () { return el.getAttribute('data-build-items') === '1'; }, function (v) {

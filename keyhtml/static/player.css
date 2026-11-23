@@ -6,15 +6,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Ari
 .kh-slide.kh-current,.kh-slide.kh-leaving{display:block}
 .kh-slide.kh-leaving{pointer-events:none;z-index:2}
 .kh-el.kh-hidden{visibility:hidden}
-.kh-el.kh-build-in{animation:kh-fadein .35s ease-out}
-.kh-el[data-build-effect="appear"].kh-build-in{animation:none}
+.kh-el[data-build-effect="fade"].kh-build-in{animation:kh-fadein .35s ease-out}
 .kh-el[data-build-effect="rise"].kh-build-in{animation:kh-rise .45s cubic-bezier(.2,.7,.3,1)}
 .kh-el[data-build-effect="pop"].kh-build-in{animation:kh-pop .4s cubic-bezier(.2,.9,.3,1.3)}
 .kh-el[data-build-effect="slide-left"].kh-build-in{animation:kh-slideleft .45s cubic-bezier(.2,.7,.3,1)}
 /* per-bullet builds: items inside a box take the box's effect */
 .kh-el .kh-hidden{visibility:hidden}
-.kh-el .kh-build-in{animation:kh-fadein .35s ease-out}
-.kh-el[data-build-effect="appear"] .kh-build-in{animation:none}
+.kh-el[data-build-effect="fade"] .kh-build-in{animation:kh-fadein .35s ease-out}
 .kh-el[data-build-effect="rise"] .kh-build-in{animation:kh-rise .45s cubic-bezier(.2,.7,.3,1)}
 .kh-el[data-build-effect="pop"] .kh-build-in{animation:kh-pop .4s cubic-bezier(.2,.9,.3,1.3)}
 .kh-el[data-build-effect="slide-left"] .kh-build-in{animation:kh-slideleft .45s cubic-bezier(.2,.7,.3,1)}
