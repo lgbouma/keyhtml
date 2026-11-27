@@ -122,7 +122,7 @@ A linked object takes its new color and content at once; only its geometry and o
 ## Presenting
 
 A movie's **Poster** slider (Format tab) picks the frame it shows until it plays; playback begins at
-**Start at**. While the pointer is over a movie, a bar with play/pause and a scrubber appears along its bottom edge
+**Start at**. The slide list shows that frame too. While the pointer is over a movie, a bar with play/pause and a scrubber appears along its bottom edge
 (also when the movie lies under other objects). A movie set to autoplay with sound is started muted if
 the browser refuses sound before the first key or click.
 

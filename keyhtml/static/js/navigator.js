@@ -21,6 +21,60 @@ KH.nav = (function () {
     KH.on('theme', N.refresh);
   };
 
+  /* Movies in the thumbnails: one frame of each (its poster frame, else its start), grabbed once per
+     movie and time through an off-screen <video>, one at a time, and kept as a small JPEG. Until the
+     frame is there, and for audio or files the browser cannot decode, a play glyph stands in. */
+  var frames = {}, frameQueue = [], frameBusy = false;
+  function frameTime(v) {
+    var t = parseFloat(v.getAttribute('data-poster'));
+    if (!(t >= 0)) t = parseFloat(v.getAttribute('data-start')) || 0;
+    return t;
+  }
+  function showFrame(key, url) {
+    KH.$$('img.nav-video-frame', list).forEach(function (i) {
+      if (i.getAttribute('data-key') === key) { i.src = url; i.parentNode.classList.add('has-frame'); }
+    });
+  }
+  function grabFrames() {
+    if (frameBusy || !frameQueue.length) return;
+    frameBusy = true;
+    var job = frameQueue.shift(), v = document.createElement('video'), timer = null, finished = false;
+    var done = function (url) {
+      if (finished) return; finished = true;
+      clearTimeout(timer);
+      frames[job.key] = url || 'failed';
+      v.removeAttribute('src'); try { v.load(); } catch (e) {}
+      if (url) showFrame(job.key, url);
+      frameBusy = false; grabFrames();
+    };
+    timer = setTimeout(function () { done(); }, 20000);
+    v.muted = true; v.preload = 'auto'; v.playsInline = true;
+    v.addEventListener('loadeddata', function () { try { v.currentTime = Math.max(job.t, 0.001); } catch (e) { done(); } }, { once: true });
+    v.addEventListener('seeked', function () {
+      try {
+        var k = Math.min(1, 640 / (v.videoWidth || 640)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(v.videoWidth * k)); c.height = Math.max(1, Math.round(v.videoHeight * k));
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        done(c.toDataURL('image/jpeg', 0.8));
+      } catch (e) { done(); }
+    }, { once: true });
+    v.addEventListener('error', function () { done(); }, { once: true });
+    v.src = job.src;
+  }
+  function videoStandIn(v) {
+    var ph = h('div', { class: 'nav-video-placeholder' }, h('span', {}, '▶'));
+    if (v.tagName !== 'VIDEO' || !v.getAttribute('src')) return ph;
+    var t = frameTime(v), key = v.src + '|' + t;
+    var img = h('img', { class: 'nav-video-frame', 'data-key': key, alt: '' });
+    var st = v.getAttribute('style') || '';
+    img.setAttribute('style', (/object-fit/.test(st) ? '' : 'object-fit:contain;') + st); // a cropped or stretched movie keeps its framing
+    ph.appendChild(img);
+    var have = frames[key];
+    if (have && have !== 'failed' && have !== 'pending') { img.src = have; ph.classList.add('has-frame'); }
+    else if (!have) { frames[key] = 'pending'; frameQueue.push({ key: key, src: v.src, t: t }); setTimeout(grabFrames, 0); }
+    return ph;
+  }
+
   function makeThumb(slide) {
     var deck = M.deck;
     var t = h('div', { class: 'kh-deck nav-thumb' });
@@ -30,10 +84,7 @@ KH.nav = (function () {
     c.classList.add('kh-current'); c.classList.remove('kh-drop-target');
     KH.$$('[contenteditable]', c).forEach(function (b) { b.removeAttribute('contenteditable'); });
     KH.$$('.kh-editing', c).forEach(function (b) { b.classList.remove('kh-editing'); });
-    KH.$$('video,audio', c).forEach(function (v) {
-      var ph = h('div', { class: 'nav-video-placeholder' }, '▶');
-      v.parentNode.replaceChild(ph, v);
-    });
+    KH.$$('video,audio', c).forEach(function (v) { v.parentNode.replaceChild(videoStandIn(v), v); });
     KH.$$('[id]', c).forEach(function (x) { x.removeAttribute('id'); });
     KH.$$('iframe', c).forEach(function (f) { f.removeAttribute('src'); });
     t.appendChild(c);
