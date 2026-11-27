@@ -47,6 +47,24 @@ aspect ratio is kept. Double-click a group to select the object under the cursor
 double-click again to edit text, drag it, or crop it); `Esc` steps back out to the group. Groups nest.
 `⇧⌘G` ungroups; a group whose children are deleted down to one dissolves by itself.
 
+### Layers
+
+The bottom of the Format tab lists the slide's objects, front on top. Click a row to select the object
+(shift-click adds to the selection); drag rows up or down to restack. Build order and locks show at the
+right of each row.
+
+### Masking images and removing backgrounds
+
+Put a shape over an image, select both, and press **Mask image with shape** (Format tab): the image is cut
+to the shape's outline, which then follows the image when it is moved or resized, and the shape is removed.
+Ellipses, rectangles (rounded too) and the polygon shapes work; both objects must be unrotated while
+masking. **Remove mask** on the image undoes it.
+
+**Backdrop ▸ Remove** (Format ▸ Image) makes the image's background transparent: starting from the edges,
+everything within the given tolerance of the edge color is cleared, and the result is saved as a new PNG
+beside the deck's other assets. Raise the tolerance if a halo remains, lower it if the subject is eaten
+into; undo restores the original.
+
 ### Cropping images
 
 Double-click an image (or press `⌘K` / `⏎`, or use Format ▸ Crop…) to edit its mask the way Keynote
@@ -195,7 +213,7 @@ Element types: `kh-text`, `kh-image`, `kh-video`, `kh-shape` (+ `kh-shape-rect|e
 Geometry is inline CSS in slide pixels; rotation is `transform: rotate(…)`. A cropped image has class
 `kh-cropped` and its `<img>` positioned in percent of the box, so the crop survives resizing.
 Movies: `data-autoplay`, `data-start` (seconds), `data-poster` (the frame shown before playing, seconds),
-`data-play-step`. Per-element attributes: `data-build`, `data-build-out`, `data-build-effect`, `data-at` / `data-until`
+`data-play-step`. An image's shape mask is an inline `clip-path` on its box. Per-element attributes: `data-build`, `data-build-out`, `data-build-effect`, `data-at` / `data-until`
 (seconds after the build step at which the object appears / disappears), `data-motion="dx|dy|scale|duration|delay"`
 (an automatic move and scale, px and seconds; no editor control yet), on lines `data-cap="bar"`, `data-locked`, `data-lock-aspect`; `data-link`
 (Magic Move: objects sharing an id on neighbouring slides are the same object; `none` excludes one);
@@ -222,6 +240,6 @@ tests/                  python unit tests for the server (python -m unittest dis
 
 ## Known limitations of this first pass
 
-Non-rectangular masks, gradients with more than two stops in the inspector, animation timing and
+Masks on rotated objects, gradients with more than two stops in the inspector, animation timing and
 build-out effects other than disappearing are not implemented. Rich-text editing uses the browser's contenteditable, so pasted text is inserted as plain
 text. The editor is developed against Chrome; Safari works but has had less testing.

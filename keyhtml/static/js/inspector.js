@@ -235,7 +235,137 @@ KH.inspector = (function () {
     if (I.tab === 'document') renderDocument();
     else if (I.tab === 'animate') renderAnimate();
     else renderFormat();
+    renderLayers();
   };
+
+  // ---------------------------------------------------------------- layers
+  /* The slide's objects, front on top: click to select (shift adds), drag a row to restack. */
+  var layerDrag = null;
+  function layerName(e) {
+    var m = e.querySelector('img,video,audio'), t = e.textContent.replace(/\s+/g, ' ').trim();
+    if (t) return t.slice(0, 40);
+    if (m) return basename(m.getAttribute('src'));
+    if (M.type(e) === 'group') return M.elements(e).length + ' objects';
+    if (e.getAttribute('data-tex')) return e.getAttribute('data-tex').slice(0, 40);
+    if (M.type(e) === 'shape') return (e.getAttribute('data-fill') || /gradient/.test(e.style.background) ? 'gradient ' : '') + KH.shapes.shapeType(e);
+    return '';
+  }
+  function topLevel(e) { var p; while ((p = M.parentGroup(e))) e = p; return e; }
+  function renderLayers() {
+    var box = KH.$('#layers'); if (!box) return;
+    var keep = box.scrollTop;
+    box.innerHTML = '';
+    var slide = M.slide();
+    if (I.tab !== 'format' || !slide) return;
+    var els = M.elements(slide), sel = C.sel.map(topLevel);
+    if (!els.length) return;
+    box.appendChild(h('h4', {}, 'Layers', h('span', {}, 'front on top · drag to restack')));
+    els.slice().reverse().forEach(function (e) {
+      var b = e.getAttribute('data-build'), tag = (b ? 'build ' + b : '') + (M.isLocked(e) ? ' locked' : '');
+      var r = h('div', { class: 'layer-row' + (sel.indexOf(e) >= 0 ? ' active' : ''), draggable: 'true' },
+        h('span', { class: 'layer-kind' }, M.type(e)), h('span', { class: 'layer-name' }, layerName(e)), tag ? h('span', { class: 'layer-tag' }, tag.trim()) : null);
+      r.addEventListener('click', function (ev) {
+        if (T.editing) T.exit();
+        if (ev.shiftKey || ev.metaKey) { var cur = C.sel.map(topLevel), k = cur.indexOf(e); if (k >= 0) cur.splice(k, 1); else cur.push(e); C.select(cur); }
+        else C.select([e]);
+      });
+      r.addEventListener('dragstart', function (ev) {
+        layerDrag = sel.indexOf(e) >= 0 ? els.filter(function (x) { return sel.indexOf(x) >= 0; }) : [e];
+        try { ev.dataTransfer.setData('text/plain', 'layer'); ev.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+      });
+      var side = function (ev) { var q = r.getBoundingClientRect(); return ev.clientY < q.top + q.height / 2 ? 'above' : 'below'; };
+      r.addEventListener('dragover', function (ev) {
+        if (!layerDrag) return;
+        ev.preventDefault();
+        r.classList.toggle('drop-above', side(ev) === 'above'); r.classList.toggle('drop-below', side(ev) === 'below');
+      });
+      r.addEventListener('dragleave', function () { r.classList.remove('drop-above', 'drop-below'); });
+      r.addEventListener('drop', function (ev) {
+        ev.preventDefault();
+        var moving = layerDrag, where = side(ev); layerDrag = null;
+        if (!moving || moving.indexOf(e) >= 0) { I.refresh(); return; }
+        // above in the list = in front = later in the slide
+        var ref = where === 'above' ? e.nextSibling : e;
+        while (ref && moving.indexOf(ref) >= 0) ref = ref.nextSibling;
+        moving.forEach(function (x) { slide.insertBefore(x, ref); });
+        C.select(moving); M.history.push();
+      });
+      r.addEventListener('dragend', function () { layerDrag = null; });
+      box.appendChild(r);
+    });
+    box.scrollTop = keep;
+  }
+
+  // ---------------------------------------------------------------- image masks
+  /* Mask an image with a shape lying over it (Keynote's "Mask with Selection"): the shape's outline
+     becomes the image's clip-path, in percent of the image box so it follows a resize, and the shape
+     is removed. */
+  function maskPair(els) {
+    if (els.length !== 2) return null;
+    var img = els.filter(function (e) { return M.type(e) === 'image'; })[0], shp = els.filter(function (e) { return M.type(e) === 'shape'; })[0];
+    return img && shp && img.parentNode === shp.parentNode ? { img: img, shape: shp } : null;
+  }
+  function maskWith(img, shp) {
+    var gi = M.geom(img), gs = M.geom(shp);
+    if (Math.abs(gi.r) > 0.01 || Math.abs(gs.r) > 0.01) { KH.toast('Masking works on unrotated objects: set both rotations to 0 first (the image can be rotated again afterwards).', 'error'); return; }
+    var px = function (x) { return KH.round((gs.x + x * gs.w - gi.x) / gi.w * 100, 2) + '%'; }, py = function (y) { return KH.round((gs.y + y * gs.h - gi.y) / gi.h * 100, 2) + '%'; };
+    var kind = KH.shapes.shapeType(shp), clip;
+    if (kind === 'ellipse') clip = 'ellipse(' + KH.round(gs.w / 2 / gi.w * 100, 2) + '% ' + KH.round(gs.h / 2 / gi.h * 100, 2) + '% at ' + px(0.5) + ' ' + py(0.5) + ')';
+    else {
+      var cp = getComputedStyle(shp).clipPath, m = /^polygon\((.*)\)$/.exec(cp || '');
+      var pts = m ? m[1].split(',').map(function (s) { var q = s.trim().split(/\s+/); return [parseFloat(q[0]) / 100, parseFloat(q[1]) / 100]; })
+                  : [[0, 0], [1, 0], [1, 1], [0, 1]];
+      var rad = KH.px(shp.style.borderRadius);
+      if (!m && rad > 0) clip = 'inset(' + py(0) + ' ' + KH.round((gi.x + gi.w - gs.x - gs.w) / gi.w * 100, 2) + '% ' + KH.round((gi.y + gi.h - gs.y - gs.h) / gi.h * 100, 2) + '% ' + px(0) + ' round ' + KH.round(rad, 1) + 'px)';
+      else clip = 'polygon(' + pts.map(function (q) { return px(q[0]) + ' ' + py(q[1]); }).join(', ') + ')';
+    }
+    img.style.clipPath = clip;
+    M.remove([shp]);
+    C.select([img]); M.history.push();
+  }
+  /* Remove an image's background (Keynote's Instant Alpha, automatic): starting from the image's edges,
+     everything within `tol` percent of the edge color becomes transparent. The result is saved as a new
+     PNG next to the deck's other assets. */
+  function removeBackground(el, tol) {
+    var img = el.querySelector('img'); if (!img) return;
+    var src = new Image();
+    src.onload = function () {
+      var k = Math.min(1, 3000 / Math.max(src.naturalWidth, src.naturalHeight, 1));
+      var w = Math.max(1, Math.round((src.naturalWidth || 800) * k)), hh = Math.max(1, Math.round((src.naturalHeight || 600) * k));
+      var c = document.createElement('canvas'); c.width = w; c.height = hh;
+      var ctx = c.getContext('2d'); ctx.drawImage(src, 0, 0, w, hh);
+      var id; try { id = ctx.getImageData(0, 0, w, hh); } catch (e) { KH.toast('Cannot read this image', 'error'); return; }
+      var d = id.data, n = w * hh, seen = new Uint8Array(n), stack = new Int32Array(n), top = 0, i, count = {}, best = null, bestN = 0;
+      var edge = [];
+      for (i = 0; i < w; i++) { edge.push(i); edge.push((hh - 1) * w + i); }
+      for (i = 0; i < hh; i++) { edge.push(i * w); edge.push(i * w + w - 1); }
+      edge.forEach(function (p) { var key = (d[p * 4] >> 3) + ',' + (d[p * 4 + 1] >> 3) + ',' + (d[p * 4 + 2] >> 3); count[key] = (count[key] || 0) + 1; if (count[key] > bestN) { bestN = count[key]; best = key; } });
+      var ref = best.split(',').map(function (v) { return parseInt(v, 10) * 8 + 4; }), lim = Math.pow(tol / 100 * 441.7, 2);
+      var near = function (p) { var a = d[p * 4] - ref[0], b = d[p * 4 + 1] - ref[1], cc = d[p * 4 + 2] - ref[2]; return d[p * 4 + 3] === 0 || a * a + b * b + cc * cc <= lim; };
+      edge.forEach(function (p) { if (!seen[p] && near(p)) { seen[p] = 1; stack[top++] = p; } });
+      var cleared = 0;
+      while (top) {
+        var p = stack[--top], x = p % w; d[p * 4 + 3] = 0; cleared++;
+        if (x > 0 && !seen[p - 1] && near(p - 1)) { seen[p - 1] = 1; stack[top++] = p - 1; }
+        if (x < w - 1 && !seen[p + 1] && near(p + 1)) { seen[p + 1] = 1; stack[top++] = p + 1; }
+        if (p >= w && !seen[p - w] && near(p - w)) { seen[p - w] = 1; stack[top++] = p - w; }
+        if (p < n - w && !seen[p + w] && near(p + w)) { seen[p + w] = 1; stack[top++] = p + w; }
+      }
+      if (!cleared) { KH.toast('Nothing to remove at this tolerance', 'error'); return; }
+      ctx.putImageData(id, 0, 0);
+      c.toBlob(function (blob) {
+        var name = basename(img.getAttribute('src')).replace(/\.[a-z0-9]+$/i, '').replace(/-nobg$/, '') + '-nobg.png';
+        KH.io.upload(new File([blob], name, { type: 'image/png' })).then(function (res) {
+          img.setAttribute('src', res.url);
+          ['data-pdf', 'data-page', 'data-pages'].forEach(function (a) { img.removeAttribute(a); });
+          M.history.push();
+          KH.toast('Background removed (' + Math.round(cleared / n * 100) + '% of the image). Undo brings the original back.');
+        }).catch(function (e) { KH.toast(e.message, 'error'); });
+      }, 'image/png');
+    };
+    src.onerror = function () { KH.toast('Cannot load this image', 'error'); };
+    src.src = img.src;
+  }
   I.syncGeom = function () {
     var el = C.single(); if (!el) return;
     var g = M.geom(el);
@@ -251,6 +381,13 @@ KH.inspector = (function () {
     if (!els.length) { body.appendChild(slideSection()); return; }
     var types = els.map(M.type), el = els[0], type = types[0];
     var same = types.every(function (t) { return t === type; });
+    var pair = maskPair(els);
+    if (pair) {
+      var ms = sec('Mask');
+      ms.appendChild(row('', btn('Mask image with shape', function () { maskWith(pair.img, pair.shape); })));
+      ms.appendChild(hint('The image is cut to the outline of the shape lying over it, and the shape is removed. Format ▸ Image ▸ Remove mask undoes it.'));
+      body.appendChild(ms);
+    }
     if (same) {
       if (type === 'text') { body.appendChild(textSection(el)); body.appendChild(boxSection(el, false)); }
       else if (type === 'shape') { body.appendChild(boxSection(el, true)); body.appendChild(textSection(el)); }
@@ -456,6 +593,12 @@ KH.inspector = (function () {
       s.appendChild(row('PDF page', stepper(function () { return parseInt(img.getAttribute('data-page'), 10) || 1; }, function (v) { KH.io.pdfPage(el, v); }, { min: 1, max: pages }), 'of ' + pages));
       s.appendChild(hint('Converted from ' + basename(img.getAttribute('data-pdf')) + ' to SVG: it stays vector-sharp at any projector resolution.'));
     }
+    if (el.style.clipPath) s.appendChild(row('Mask', h('span', { class: 'insp-hint', style: { flex: '1', margin: 0 } }, 'masked by a shape'), btn('Remove mask', function () { applySel(function (e) { e.style.clipPath = ''; }); })));
+    else s.appendChild(hint('To mask with a shape: put a shape over the image, select both, then Mask image with shape.'));
+    var tolv = 8;
+    var tolInp = num(function () { return tolv; }, function (v) { tolv = v; }, { min: 1, max: 60 });
+    tolInp.title = 'Tolerance: how different from the edge color a pixel may be and still count as background';
+    s.appendChild(row('Backdrop', btn('Remove', function () { removeBackground(el, parseFloat(tolInp.value) || tolv); }), tolInp, '% tolerance'));
     var cropped = M.isCropped(el), cropping = C.crop && C.crop.el === el;
     s.appendChild(row('Crop', btn(cropping ? 'Done' : cropped ? 'Edit crop…' : 'Crop…', function () { if (cropping) C.exitCrop(); else C.enterCrop(el); }),
       cropped ? btn('Reset', function () { C.resetCrop(el); }) : null, h('span', { class: 'unit' }, '⌘K')));

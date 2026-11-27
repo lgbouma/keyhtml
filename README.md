@@ -14,6 +14,7 @@ A Keynote-style slide editor whose documents are plain, self-contained `.html` f
 * **Movies.** Drop an `.mp4` or `.webm`: autoplay, loop, controls.
 * **Imports HTML decks.** `<section class="slide">`s become editable slides; their CSS and JS are kept.
 * **Present from the file.** Open the `.html` in a browser: arrow keys, builds, presenter notes and timer, print to PDF.
+* **Layer navigator.** No more "Arrange -> Bring Forward/Backward" hell.
 
 ## Install and run
 
