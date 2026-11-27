@@ -92,7 +92,7 @@ KH.nav = (function () {
   // ------------------------------------------------------------ operations
   N.addSlide = function (layout, at) {
     if (KH.text.editing) KH.text.exit();
-    M.addSlide(layout || 'title-bullets', at);
+    M.addSlide(layout || 'title-only', at);
     N.selected = [M.cur];
     M.history.push();
     N.refresh();
@@ -145,6 +145,7 @@ KH.nav = (function () {
     indices = (indices || selection()).slice().sort(function (a, b) { return a - b; });
     var texts = [];
     var htmls = indices.map(function (i) {
+      M.elements(slides[i]).forEach(M.ensureLink); // pasted copies stay linked to the originals (Magic Move)
       var c = slides[i].cloneNode(true);
       c.classList.remove('kh-current', 'kh-leaving', 'kh-enter', 'kh-drop-target');
       c.removeAttribute('data-kh-conflict');

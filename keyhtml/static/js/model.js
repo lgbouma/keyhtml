@@ -265,6 +265,7 @@ KH.model = (function () {
       if (o.fontSize) el.style.fontSize = o.fontSize + 'px';
       if (o.align) el.style.textAlign = o.align;
       if (o.color) el.style.color = o.color;
+      if (o.lineHeight) el.style.lineHeight = String(o.lineHeight);
       if (o.valign && o.valign !== 'top') el.classList.add('kh-valign-' + o.valign);
       if (o.placeholder) el.setAttribute('data-placeholder', '1');
       var body = h('div', { class: 'kh-body' });
@@ -292,7 +293,7 @@ KH.model = (function () {
       o = o || {};
       var type = o.type || 'rect';
       var el = baseEl('kh-shape kh-shape-' + type, { x: o.x != null ? o.x : 760, y: o.y != null ? o.y : 340, w: o.w || 400, h: o.h || 400 });
-      el.style.background = o.fill || '#4a90d9';
+      if (o.gradient) M.setFill(el, o.gradient); else el.style.background = o.fill || '#4a90d9';
       if (o.strokeWidth) el.style.border = o.strokeWidth + 'px solid ' + (o.stroke || '#2d6fb5');
       if (o.radius) el.style.borderRadius = o.radius + 'px';
       if (o.color) el.style.color = o.color;
@@ -304,8 +305,8 @@ KH.model = (function () {
     line: function (o) {
       o = o || {};
       var el = baseEl('kh-shape kh-shape-line', { x: o.x != null ? o.x : 660, y: o.y != null ? o.y : 520, w: o.w || 600, h: o.h || 40 });
-      el.setAttribute('data-stroke', o.stroke || '#1d1d1f');
-      el.setAttribute('data-stroke-width', String(o.strokeWidth || 6));
+      el.setAttribute('data-stroke', o.stroke || (M.deck && KH.toHex(M.theme('--kh-color'))) || '#1d1d1f'); // visible on the deck's background
+      el.setAttribute('data-stroke-width', String(o.strokeWidth || 4));
       el.setAttribute('data-arrow', o.arrow || 'none');
       if (o.dash) el.setAttribute('data-dash', o.dash);
       KH.shapes.renderLine(el);
@@ -350,6 +351,7 @@ KH.model = (function () {
     els.forEach(function (el) {
       var c = el.cloneNode(true);
       c.classList.remove('kh-editing');
+      if (M.linkId(c)) c.removeAttribute('data-link'); // a link id names one object per slide
       KH.$$('[contenteditable]', c).forEach(function (b) { b.removeAttribute('contenteditable'); });
       var g = M.geom(el);
       M.setGeom(c, { x: g.x + dx, y: g.y + dy });
@@ -420,6 +422,91 @@ KH.model = (function () {
     items.forEach(function (it) { var g = {}; g[key] = pos; M.setGeom(it.el, g); pos += it.g[size] + gap; });
   };
 
+  // ---------------------------------------------------------------- fills
+  /* A shape's fill is its CSS background. Gradients (two stops, each with its own opacity) are also
+     recorded in data-fill="linear|angle|#color1|alpha1|#color2|alpha2" (or radial|…; alpha in percent),
+     which is what the inspector reads back. A linear angle is CSS's: 180 runs top to bottom. */
+  M.rgba = function (hex, a) {
+    hex = KH.toHex(hex) || '#000000';
+    if (a >= 100) return hex;
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + KH.round(Math.max(0, a) / 100, 3) + ')';
+  };
+  M.fillState = function (el) {
+    var d = (el.getAttribute('data-fill') || '').split('|');
+    if (d.length === 6 && (d[0] === 'linear' || d[0] === 'radial')) {
+      return { type: d[0], angle: parseFloat(d[1]) || 0, c1: d[2], a1: parseFloat(d[3]), c2: d[4], a2: parseFloat(d[5]) };
+    }
+    var bg = el.style.backgroundColor || el.style.background || '';
+    var m = /rgba\(([^)]+)\)/.exec(bg), a = m ? parseFloat(m[1].split(/[,\/]/)[3]) : 1;
+    var none = KH.isTransparent(bg);
+    return { type: 'solid', angle: 180, c1: none ? null : KH.toHex(bg), a1: none || isNaN(a) ? 100 : Math.round(a * 100), c2: null, a2: 0 };
+  };
+  M.setFill = function (el, st) {
+    if (st.type !== 'linear' && st.type !== 'radial') {
+      el.removeAttribute('data-fill');
+      el.style.background = st.c1 ? M.rgba(st.c1, st.a1 == null ? 100 : st.a1) : '';
+      return;
+    }
+    var c1 = KH.toHex(st.c1) || '#000000', c2 = KH.toHex(st.c2) || c1, stops = M.rgba(c1, st.a1) + ',' + M.rgba(c2, st.a2);
+    el.setAttribute('data-fill', [st.type, KH.round(st.angle || 0, 1), c1, Math.round(st.a1), c2, Math.round(st.a2)].join('|'));
+    el.style.background = st.type === 'linear' ? 'linear-gradient(' + KH.round(st.angle || 0, 1) + 'deg,' + stops + ')' : 'radial-gradient(closest-side,' + stops + ')';
+  };
+  /* The fade used over full-bleed images: black, mostly opaque, running out to clear. */
+  M.FADE = { type: 'linear', angle: 180, c1: '#000000', a1: 84, c2: '#000000', a2: 0 };
+
+  // ---------------------------------------------------------------- Magic Move links
+  /* Objects that are "the same object" on different slides share a data-link id; the Magic Move
+     transition animates each from its state on one slide to its state on the next (player.js).
+     Ids are given out lazily: when a slide is duplicated, an object is copied, or two objects are
+     linked by hand. Within one slide an id names at most one top-level object. data-link="none"
+     keeps an object out of Magic Move altogether. */
+  M.linkId = function (el) { var v = el.getAttribute('data-link'); return v && v !== 'none' ? v : ''; };
+  M.newLinkId = function () {
+    var id;
+    do { id = 'k' + Math.random().toString(36).slice(2, 8); } while (M.deck && M.deck.querySelector('[data-link="' + id + '"]'));
+    return id;
+  };
+  M.ensureLink = function (el) {
+    var id = M.linkId(el);
+    if (!id && el.getAttribute('data-link') !== 'none') { id = M.newLinkId(); el.setAttribute('data-link', id); }
+    return id;
+  };
+  function setLink(el, id) {
+    M.elements(el.parentNode).forEach(function (o) { if (o !== el && M.linkId(o) === id) o.removeAttribute('data-link'); });
+    el.setAttribute('data-link', id);
+  }
+  /* Give el the id, and carry the objects it was linked to on the following slides along. */
+  M.relink = function (el, id) {
+    var old = M.linkId(el);
+    setLink(el, id);
+    if (!old || old === id) return;
+    var slides = M.slides();
+    for (var i = slides.indexOf(el.parentNode) + 1; i > 0 && i < slides.length; i++) {
+      var els = M.elements(slides[i]);
+      var o = els.filter(function (e) { return M.linkId(e) === old; })[0];
+      if (!o || els.some(function (e) { return M.linkId(e) === id; })) break;
+      o.setAttribute('data-link', id);
+    }
+  };
+  /* Link a (on the earlier slide) and b (on the later one). */
+  M.linkPair = function (a, b) {
+    var id = M.linkId(a) || M.linkId(b) || M.newLinkId();
+    if (M.linkId(a) !== id) setLink(a, id);
+    M.relink(b, id);
+  };
+  M.linkPartner = function (el, slide) {
+    var id = M.linkId(el);
+    return id && slide ? M.elements(slide).filter(function (e) { return M.linkId(e) === id; })[0] || null : null;
+  };
+  /* Pasted objects keep their id (so a copy on another slide is linked) unless the slide has it already. */
+  M.dedupeLinks = function (els) {
+    els.forEach(function (el) {
+      var id = M.linkId(el); if (!id || !el.parentNode) return;
+      if (M.elements(el.parentNode).some(function (o) { return o !== el && M.linkId(o) === id; })) el.removeAttribute('data-link');
+    });
+  };
+
   // ---------------------------------------------------------------- slide ids
   /* Every slide carries a stable data-kh-id. It survives reordering and edits (a duplicate gets a
      new one), so changes made to the file outside the editor can be merged slide by slide. */
@@ -461,6 +548,7 @@ KH.model = (function () {
   };
   M.duplicateSlide = function (i) {
     var s = M.slides()[i];
+    M.elements(s).forEach(M.ensureLink); // the copy's objects stay linked to the originals (Magic Move)
     var c = s.cloneNode(true);
     c.classList.remove('kh-current');
     c.setAttribute('data-kh-id', M.newSlideId());
@@ -620,7 +708,7 @@ KH.model = (function () {
      HTML block (editable in place), <aside> becomes presenter notes, the deck's CSS becomes
      scoped custom CSS, scripts are carried along as custom JS. */
   function importSections(doc, sections) {
-    var deck = M.newDeck(doc.title || 'Imported');
+    var deck = M.newDeck(doc.title || 'Imported', 'light'); // the deck's own CSS decides its look
     deck.innerHTML = '';
     var vu = M.convertViewportUnits;
     M.customCss = vu(KH.$$('style', doc).map(function (st) { return st.textContent; }).join('\n\n'));
@@ -699,9 +787,13 @@ KH.model = (function () {
     M.cur = 0;
     return deck;
   };
-  M.newDeck = function (title) {
+  /* New decks are dark: white Arial on black, yellow for emphasis, bullets in the text color.
+     'light' gives the white theme (also in Document ▸ Theme). */
+  M.newDeck = function (title, theme) {
     var deck = h('div', { class: 'kh-deck', 'data-width': '1920', 'data-height': '1080' }); // no data-transition: hard cuts by default
-    deck.style.cssText = '--kh-bg:#ffffff;--kh-color:#1d1d1f;--kh-accent:#0a84ff;--kh-muted:#6e6e73;--kh-font:"Helvetica Neue",Helvetica,Arial,sans-serif;--kh-heading-font:"Helvetica Neue",Helvetica,Arial,sans-serif';
+    deck.style.cssText = theme === 'light'
+      ? '--kh-bg:#ffffff;--kh-color:#1d1d1f;--kh-accent:#0a84ff;--kh-muted:#6e6e73;--kh-font:"Helvetica Neue",Helvetica,Arial,sans-serif;--kh-heading-font:"Helvetica Neue",Helvetica,Arial,sans-serif'
+      : '--kh-bg:#000000;--kh-color:#ffffff;--kh-accent:#fae232;--kh-muted:#a9a9a9;--kh-font:Arial,Helvetica,sans-serif;--kh-heading-font:Arial,Helvetica,sans-serif;--kh-marker:currentColor';
     M.deck = deck; M.W = 1920; M.H = 1080;
     deck.style.width = '1920px'; deck.style.height = '1080px';
     M.title = title || 'Untitled';

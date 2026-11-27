@@ -10,9 +10,10 @@ KH.inspector = (function () {
     ['Palatino,"Palatino Linotype",serif', 'Palatino'], ['Baskerville,serif', 'Baskerville'], ['"Hoefler Text",serif', 'Hoefler Text'],
     ['Menlo,Monaco,Consolas,monospace', 'Menlo'], ['"Courier New",Courier,monospace', 'Courier New'], ['system-ui,sans-serif', 'System'],
   ];
+  var TRANS = [['none', 'None'], ['fade', 'Fade'], ['push', 'Push'], ['zoom', 'Zoom'], ['magic', 'Magic Move']];
   var THEMES = {
     light: { '--kh-bg': '#ffffff', '--kh-color': '#1d1d1f', '--kh-accent': '#0a84ff', '--kh-muted': '#6e6e73' },
-    dark: { '--kh-bg': '#000000', '--kh-color': '#ffffff', '--kh-accent': '#4cc9f0', '--kh-muted': '#8a8a8a' },
+    dark: { '--kh-bg': '#000000', '--kh-color': '#ffffff', '--kh-accent': '#fae232', '--kh-muted': '#a9a9a9' },
     slate: { '--kh-bg': '#1c2331', '--kh-color': '#f2f4f8', '--kh-accent': '#ffb703', '--kh-muted': '#9aa4b5' },
     warm: { '--kh-bg': '#fbf7f0', '--kh-color': '#2b2118', '--kh-accent': '#c1440e', '--kh-muted': '#8a7b6e' },
   };
@@ -78,13 +79,13 @@ KH.inspector = (function () {
     plus.addEventListener('click', function () { var v = get() + step; if (o.max != null) v = Math.min(o.max, v); set(v); });
     return h('div', { class: 'stepper' }, minus, inp, plus);
   }
-  /* The swatch grid: the dark-deck palette first (white text on black, signal / highlight / threshold
-     accents and the greys used for secondary text, data points and axes), then general colors. */
+  /* The swatch grid: the dark-deck palette first (white text on black, the greys used for credits and
+     dimmed text, yellow for emphasis), then the accents used in figures and labels. */
   var PALETTE = [
-    ['#ffffff', 'White'], ['#b0b0b0', 'Light grey · data points'], ['#8a8a8a', 'Mid grey · secondary text'], ['#666666', 'Grey · axes'], ['#333333', 'Dark grey · reference lines'],
-    ['#000000', 'Black'], ['#4cc9f0', 'Signal · cyan'], ['#ff9f1c', 'Highlight · orange'], ['#f72585', 'Threshold · magenta'], ['#ffd60a', 'Yellow'],
-    ['#06d6a0', 'Green'], ['#4361ee', 'Blue'], ['#7209b7', 'Violet'], ['#e63946', 'Red'], ['#80ffdb', 'Mint'],
-    ['#1a1a1a', 'Near black'], ['#e9ecef', 'Near white'], ['#3a86ff', 'Light blue'], ['#8ac926', 'Lime'], ['#d4a373', 'Tan'],
+    ['#ffffff', 'White'], ['#d6d6d6', 'Light grey'], ['#a9a9a9', 'Grey · credits, secondary text'], ['#5e5e5e', 'Dark grey · dimmed text'], ['#000000', 'Black'],
+    ['#fae232', 'Yellow · emphasis'], ['#fabf1c', 'Amber'], ['#ff9f1c', 'Orange'], ['#ff644e', 'Coral'], ['#e63946', 'Red'],
+    ['#87cefa', 'Sky blue'], ['#4cc9f0', 'Cyan'], ['#16e7cf', 'Teal'], ['#74fd50', 'Green'], ['#ffdab9', 'Peach'],
+    ['#fb07e3', 'Magenta'], ['#7209b7', 'Violet'], ['#4361ee', 'Blue'], ['#333333', 'Dark grey · reference lines'], ['#1a1a1a', 'Near black'],
   ];
   function colorCtl(get, set, o) {
     o = o || {};
@@ -291,11 +292,20 @@ KH.inspector = (function () {
         }).catch(function (e) { KH.toast(e.message, 'error'); });
       });
     }), btn('Clear', function () { slide.style.backgroundImage = ''; slide.style.backgroundSize = ''; slide.style.backgroundPosition = ''; M.history.push(); })));
-    s.appendChild(row('Transition', sel([['', 'Deck default'], ['none', 'None'], ['fade', 'Fade'], ['push', 'Push'], ['zoom', 'Zoom']],
-      function () { return slide.getAttribute('data-transition') || ''; }, function (v) { if (v) slide.setAttribute('data-transition', v); else slide.removeAttribute('data-transition'); M.history.push(); })));
+    slideTransRows(s, slide, 'Transition');
     s.appendChild(row('', check('Skip this slide when presenting', function () { return slide.hasAttribute('data-skip'); }, function () { KH.nav.toggleSkip([M.cur]); })));
     s.appendChild(hint('Nothing selected. Click an object to format it; double-click text to edit. Drop images, PDFs or movies anywhere on the slide, or paste a screenshot.'));
     return s;
+  }
+
+  /* The transition into a slide, and for Magic Move how long it takes. */
+  function slideTransRows(s, slide, label) {
+    s.appendChild(row(label, sel([['', 'Deck default']].concat(TRANS),
+      function () { return slide.getAttribute('data-transition') || ''; }, function (v) { if (v) slide.setAttribute('data-transition', v); else slide.removeAttribute('data-transition'); M.history.push(); })));
+    if ((slide.getAttribute('data-transition') || M.setting('transition')) === 'magic') {
+      s.appendChild(row('Duration', num(function () { return parseFloat(slide.getAttribute('data-transition-duration') || M.setting('transition-duration')) || 1.5; },
+        function (v) { slide.setAttribute('data-transition-duration', String(v)); M.history.push(); }, { min: 0.1, max: 10, step: 0.25 }), 's'));
+    }
   }
 
   function arrangeSection(els) {
@@ -391,8 +401,29 @@ KH.inspector = (function () {
       types = types.filter(function (t, i, a) { return a.findIndex(function (x) { return x[0] === t[0]; }) === i; });
       s.appendChild(row('Shape', sel(types, function () { return KH.shapes.shapeType(el); }, function (v) { applySel(function (e) { KH.shapes.setShapeType(e, v); }); })));
     }
-    s.appendChild(row('Fill', colorCtl(function () { return el.style.backgroundColor || el.style.background; },
-      function (v, live) { applySel(function (e) { e.style.background = v || ''; }, live); }, { none: true })));
+    var fs = M.fillState(el);
+    var fill = function (mut, live) { applySel(function (e) { var st = M.fillState(e); mut(st); M.setFill(e, st); }, live); };
+    var pct = function (key) { var n = num(function () { return fs[key]; }, function (v) { fill(function (st) { st[key] = v; }); }, { min: 0, max: 100 }); n.title = 'Opacity'; return n; };
+    s.appendChild(row('Fill', sel([['solid', 'Solid color'], ['linear', 'Gradient'], ['radial', 'Radial gradient']], function () { return fs.type; }, function (v) {
+      fill(function (st) {
+        if (st.type === 'solid') { st.c1 = st.c1 || '#000000'; st.c2 = st.c1; st.a2 = 0; st.angle = 180; } // a new gradient starts as a fade to clear
+        st.type = v;
+      });
+    })));
+    if (fs.type === 'solid') {
+      s.appendChild(row('Color', colorCtl(function () { return fs.c1; }, function (v, live) { fill(function (st) { st.c1 = v; }, live); }, { none: true }), pct('a1'), '%'));
+    } else {
+      s.appendChild(row('From', colorCtl(function () { return fs.c1; }, function (v, live) { fill(function (st) { st.c1 = v || '#000000'; }, live); }), pct('a1'), '%'));
+      s.appendChild(row('To', colorCtl(function () { return fs.c2; }, function (v, live) { fill(function (st) { st.c2 = v || '#000000'; }, live); }), pct('a2'), '%',
+        btn('Swap', function () { fill(function (st) { var c = st.c1, a = st.a1; st.c1 = st.c2; st.a1 = st.a2; st.c2 = c; st.a2 = a; }); })));
+      if (fs.type === 'linear') s.appendChild(row('Direction',
+        seg([{ v: 180, label: '↓', title: 'Top to bottom' }, { v: 0, label: '↑', title: 'Bottom to top' }, { v: 90, label: '→', title: 'Left to right' }, { v: 270, label: '←', title: 'Right to left' }],
+          function () { return fs.angle; }, function (v) { fill(function (st) { st.angle = v; }); }, true),
+        num(function () { return fs.angle; }, function (v) { fill(function (st) { st.angle = ((v % 360) + 360) % 360; }); }, { step: 15 }), '°'));
+      s.appendChild(hint(fs.type === 'linear'
+        ? 'The percentages are opacities. Black at 84% running to 0% is the fade to lay over an image: put the image behind it (Order) and the text in front.'
+        : 'From is the center, To the edge; the percentages are opacities.'));
+    }
     s.appendChild(row('Border',
       num(function () { return KH.px(el.style.borderWidth); }, function (v) {
         applySel(function (e) { var col = e.style.borderColor || '#1d1d1f'; e.style.border = v > 0 ? v + 'px solid ' + col : ''; });
@@ -410,6 +441,7 @@ KH.inspector = (function () {
     s.appendChild(row('Stroke', colorCtl(function () { return el.getAttribute('data-stroke'); }, function (v, live) { upd(function (e) { e.setAttribute('data-stroke', v || '#000'); }, live); }),
       num(function () { return parseFloat(el.getAttribute('data-stroke-width')) || 6; }, function (v) { upd(function (e) { e.setAttribute('data-stroke-width', String(v)); }); }, { min: 1, max: 100 }), 'px'));
     s.appendChild(row('Arrows', sel([['none', 'None'], ['end', 'End'], ['start', 'Start'], ['both', 'Both']], function () { return el.getAttribute('data-arrow') || 'none'; }, function (v) { upd(function (e) { e.setAttribute('data-arrow', v); }); })));
+    s.appendChild(row('Ends', sel([['', 'Arrowheads'], ['bar', 'Bars (scale bar, error bar)']], function () { return el.getAttribute('data-cap') || ''; }, function (v) { upd(function (e) { if (v) e.setAttribute('data-cap', v); else e.removeAttribute('data-cap'); }); })));
     s.appendChild(row('Dash', sel([['', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], function () { return el.getAttribute('data-dash') || ''; }, function (v) { upd(function (e) { if (v) e.setAttribute('data-dash', v); else e.removeAttribute('data-dash'); }); })));
     s.appendChild(hint('Drag the end handles to change the length; use the rotation handle or the Rotate field for the angle.'));
     return s;
@@ -451,7 +483,20 @@ KH.inspector = (function () {
       check('Controls', function () { return v && v.hasAttribute('controls'); }, function (on) { attr('controls', on); })));
     s.appendChild(row('Start at', num(function () { return parseFloat(v && v.getAttribute('data-start')) || 0; }, function (x) { applySel(function (e) { var m = e.querySelector('video,audio'); if (m) { if (x > 0) m.setAttribute('data-start', String(x)); else m.removeAttribute('data-start'); } }); }, { min: 0, step: 0.5 }), 's',
       btn('Preview ▶', function () { KH.ui.toggleVideoPreview(el); })));
-    s.appendChild(hint('Autoplay starts the movie when the slide (or its build step) appears. Without controls, clicking the movie during the talk toggles play/pause. MP4 (H.264) plays everywhere.'));
+    // Poster frame: what the movie shows before it plays (as in Keynote). Dragging shows the frame live.
+    if (v && v.tagName === 'VIDEO') {
+      var dur = v.duration > 0 && isFinite(v.duration) ? v.duration : 0;
+      var cur = parseFloat(v.getAttribute('data-poster')); if (!(cur >= 0)) cur = parseFloat(v.getAttribute('data-start')) || 0;
+      var pr = h('input', { type: 'range', min: '0', max: String(dur || 1), step: '0.01', style: { flex: '1', minWidth: '0' } });
+      var pl = h('span', { class: 'unit' }, fmt(cur) + ' s');
+      pr.value = String(cur); pr.disabled = !dur;
+      if (!dur) v.addEventListener('loadedmetadata', function () { I.refresh(); }, { once: true });
+      pr.addEventListener('input', function () { v.pause(); try { v.currentTime = Math.max(parseFloat(pr.value), 0.001); } catch (e) {} pl.textContent = fmt(parseFloat(pr.value)) + ' s'; });
+      pr.addEventListener('change', function () { var t = parseFloat(pr.value); applySel(function (e) { var m = e.querySelector('video'); if (m) m.setAttribute('data-poster', String(KH.round(t, 2))); }); });
+      s.appendChild(row('Poster', pr, pl, v.hasAttribute('data-poster') ? btn('Reset', function () { applySel(function (e) { var m = e.querySelector('video'); if (m) { m.removeAttribute('data-poster'); try { m.currentTime = parseFloat(m.getAttribute('data-start')) || 0.001; } catch (err) {} } }); }) : null));
+    }
+    s.appendChild(row('Play at', num(function () { return parseInt(v && v.getAttribute('data-play-step'), 10) || 0; }, function (x) { applySel(function (e) { var m = e.querySelector('video,audio'); if (m) { if (x > 0) { m.setAttribute('data-play-step', String(x)); m.setAttribute('data-autoplay', '1'); } else m.removeAttribute('data-play-step'); } }); }, { min: 0, max: 99 }), 'click (0 = when it appears)'));
+    s.appendChild(hint('Poster is the frame shown until the movie plays; playing begins at Start at. Autoplay starts the movie when the slide (or its build step) appears. Without controls, clicking the movie during the talk toggles play/pause. MP4 (H.264) plays everywhere.'));
     return s;
   }
   function mathSection(el) {
@@ -514,7 +559,34 @@ KH.inspector = (function () {
 
   /* Appear is the default effect: a built object with no data-build-effect just appears. */
   function setBuild(e, n) { e.setAttribute('data-build', String(n)); }
-  function clearBuild(e) { e.removeAttribute('data-build'); e.removeAttribute('data-build-effect'); }
+  function clearBuild(e) { e.removeAttribute('data-build'); e.removeAttribute('data-build-effect'); e.removeAttribute('data-build-out'); }
+
+  function objLabel(e) {
+    var m = e.querySelector('img,video,audio');
+    return M.type(e) + ': ' + (e.textContent.trim().slice(0, 28) || (m ? basename(m.getAttribute('src')) : ''));
+  }
+  /* Magic Move links: which object on the previous / next slide the selected one is the same as. */
+  function magicSection(el) {
+    var s = sec('Magic Move'), slides = M.slides(), i = M.cur, off = el.getAttribute('data-link') === 'none';
+    function pick(other, earlier) {
+      var objs = M.elements(other);
+      var opts = [['', 'Automatic']].concat(objs.map(function (o, k) { return [String(k), (k + 1) + ' · ' + objLabel(o)]; }));
+      return sel(opts, function () { var p = M.linkPartner(el, other); return p ? String(objs.indexOf(p)) : ''; }, function (v) {
+        var p = M.linkPartner(el, other);
+        if (v !== '') { if (earlier) M.linkPair(objs[+v], el); else M.linkPair(el, objs[+v]); }
+        else if (p) M.relink(earlier ? el : p, M.newLinkId()); // break this link, keep the ones further on
+        M.history.push();
+      });
+    }
+    if (!off && i > 0) s.appendChild(row('Previous', pick(slides[i - 1], true)));
+    if (!off && i < slides.length - 1) s.appendChild(row('Next', pick(slides[i + 1], false)));
+    s.appendChild(row('', check('Exclude this object', function () { return off; }, function (v) {
+      applySel(function (e) { if (v) e.setAttribute('data-link', 'none'); else e.removeAttribute('data-link'); });
+    })));
+    s.appendChild(hint(off ? 'This object cross-fades instead of moving.'
+      : 'Pick the object on the previous or next slide that this one is the same as. Duplicating a slide, or copying an object to another slide, links the copies already. On Automatic, objects showing the same image or text are still paired. Links play where a slide\'s transition is Magic Move (below).'));
+    return s;
+  }
 
   function renderAnimate() {
     var els = C.sel;
@@ -527,6 +599,15 @@ KH.inspector = (function () {
       }, { min: 0, max: 99 }), '(0 = no build)'));
       s.appendChild(row('Effect', sel([['appear', 'Appear'], ['fade', 'Fade in'], ['rise', 'Rise'], ['pop', 'Pop'], ['slide-left', 'Slide from right']],
         function () { return el.getAttribute('data-build-effect') || 'appear'; }, function (v) { applySel(function (e) { if (v === 'appear') e.removeAttribute('data-build-effect'); else e.setAttribute('data-build-effect', v); }); })));
+      s.appendChild(row('Build out', stepper(function () { return parseInt(el.getAttribute('data-build-out'), 10) || 0; }, function (v) {
+        applySel(function (e) { if (v > 0) e.setAttribute('data-build-out', String(v)); else e.removeAttribute('data-build-out'); });
+      }, { min: 0, max: 99 }), '(0 = stays)'));
+      var secs = function (attr) {
+        return num(function () { return parseFloat(el.getAttribute(attr)) || 0; }, function (v) {
+          applySel(function (e) { if (v > 0) e.setAttribute(attr, String(v)); else e.removeAttribute(attr); });
+        }, { min: 0, max: 600, step: 0.25 });
+      };
+      s.appendChild(row('Timed', secs('data-at'), 's in', secs('data-until'), 's out'));
       var nItems = els.length === 1 ? buildItemCount(el) : 0;
       if (nItems > 1) {
         s.appendChild(row('', check('Build by bullet (one per click)', function () { return el.getAttribute('data-build-items') === '1'; }, function (v) {
@@ -560,16 +641,18 @@ KH.inspector = (function () {
         var n = 1; M.elements(slide).forEach(function (e) { if (C.sel.indexOf(e) < 0) n = Math.max(n, lastStep(e) + 1); });
         applySel(function (e) { setBuild(e, n); });
       })));
+      s.appendChild(hint('Timed: seconds after the object\'s click (or after the slide appears, with order 0) at which it fades in and disappears again, for example to step through pictures while a movie plays. 0 = not timed.'));
       s.appendChild(hint('Objects with build order N appear on the Nth click. The orange badge on the canvas shows the order. Several objects may share a step.'));
       body.appendChild(s);
+      if (els.length === 1 && !M.isNested(el)) body.appendChild(magicSection(el));
     }
     var list = sec('Builds on this slide');
-    var built = M.elements(slide).filter(function (e) { return (parseInt(e.getAttribute('data-build'), 10) || 0) > 0; })
+    var built = M.elements(slide).filter(function (e) { return (parseInt(e.getAttribute('data-build'), 10) || 0) > 0 || (parseInt(e.getAttribute('data-build-out'), 10) || 0) > 0; })
       .sort(function (a, b) { return parseInt(a.getAttribute('data-build'), 10) - parseInt(b.getAttribute('data-build'), 10); });
     if (!built.length) list.appendChild(hint('No builds. Select objects and set a build order.'));
     built.forEach(function (e) {
-      var label = M.type(e) + ': ' + (e.textContent.trim().slice(0, 28) || (e.querySelector('img') ? basename(e.querySelector('img').getAttribute('src')) : ''));
-      var r = h('div', { class: 'insp-row' }, h('span', { style: { minWidth: '22px', marginRight: '4px', fontWeight: '600', color: '#ff9500' } }, stepLabel(e)),
+      var label = objLabel(e);
+      var r = h('div', { class: 'insp-row' }, h('span', { style: { minWidth: '22px', marginRight: '4px', fontWeight: '600', color: '#ff9500' } }, stepLabel(e) + (e.getAttribute('data-build-out') ? '→' + e.getAttribute('data-build-out') : '')),
         h('span', { style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }, onclick: function () { C.select([e]); } }, label),
         btn('×', function () { clearBuild(e); M.history.push(); }));
       list.appendChild(r);
@@ -577,8 +660,8 @@ KH.inspector = (function () {
     if (built.length) list.appendChild(row('', btn('Clear all builds', function () { built.forEach(clearBuild); M.history.push(); })));
     body.appendChild(list);
     var tr = sec('Transition');
-    tr.appendChild(row('This slide', sel([['', 'Deck default'], ['none', 'None'], ['fade', 'Fade'], ['push', 'Push'], ['zoom', 'Zoom']],
-      function () { return slide.getAttribute('data-transition') || ''; }, function (v) { if (v) slide.setAttribute('data-transition', v); else slide.removeAttribute('data-transition'); M.history.push(); })));
+    slideTransRows(tr, slide, 'This slide');
+    tr.appendChild(hint('The transition plays on the way into this slide. Magic Move carries linked objects over from the previous slide: they move, resize and rotate into place while everything else cross-fades.'));
     body.appendChild(tr);
   }
 
@@ -599,12 +682,14 @@ KH.inspector = (function () {
     s.appendChild(row('Title', title));
     s.appendChild(row('Slide size', sel([['1920x1080', '1920 × 1080 (16:9)'], ['1920x1200', '1920 × 1200 (16:10)'], ['1600x1200', '1600 × 1200 (4:3)'], ['3840x2160', '3840 × 2160 (4K)']],
       function () { return M.W + 'x' + M.H; }, function (v) { var p = v.split('x'); M.setSize(parseInt(p[0], 10), parseInt(p[1], 10)); C.fit(); KH.nav.refresh(); docChange(); })));
-    s.appendChild(row('Transition', sel([['none', 'None'], ['fade', 'Fade'], ['push', 'Push'], ['zoom', 'Zoom']], function () { return M.setting('transition') || 'none'; }, function (v) { M.setting('transition', v === 'none' ? null : v); docChange(); })));
+    s.appendChild(row('Transition', sel(TRANS, function () { return M.setting('transition') || 'none'; }, function (v) { M.setting('transition', v === 'none' ? null : v); docChange(); I.refresh(); })));
+    if (M.setting('transition') === 'magic') s.appendChild(row('Duration', num(function () { return parseFloat(M.setting('transition-duration')) || 1.5; },
+      function (v) { M.setting('transition-duration', v); docChange(); }, { min: 0.1, max: 10, step: 0.25 }), 's'));
     s.appendChild(row('', check('Show slide numbers', function () { return M.setting('slide-numbers') === '1'; }, function (v) { M.setting('slide-numbers', v ? '1' : null); docChange(); })));
     body.appendChild(s);
 
     var th = sec('Theme');
-    th.appendChild(row('Preset', sel([['light', 'Light'], ['dark', 'Dark'], ['slate', 'Slate'], ['warm', 'Warm'], ['custom', 'Custom']], themeMatch, function (v) {
+    th.appendChild(row('Preset', sel([['dark', 'Dark'], ['light', 'Light'], ['slate', 'Slate'], ['warm', 'Warm'], ['custom', 'Custom']], themeMatch, function (v) {
       if (!THEMES[v]) return;
       for (var key in THEMES[v]) M.theme(key, THEMES[v][key]);
       docChange(); I.refresh();

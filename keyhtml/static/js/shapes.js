@@ -14,6 +14,7 @@ KH.shapes = (function () {
     { id: 'rarrow', name: 'Arrow right', svg: '<path d="M3 10h12V5l10 9-10 9v-5H3z"/>' },
     { id: 'larrow', name: 'Arrow left', svg: '<path d="M25 10H13V5L3 14l10 9v-5h12z"/>' },
     { id: 'chevron', name: 'Chevron', svg: '<path d="M3 5h16l6 9-6 9H3l6-9z"/>' },
+    { id: 'fade', name: 'Fade: black running out to clear, to lay over an image', svg: '<defs><linearGradient id="kh-fade-icon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs><rect x="3" y="5" width="22" height="18" rx="1" fill="url(#kh-fade-icon)" stroke-dasharray="2 2"/>' },
     { id: 'line', name: 'Line', svg: '<path d="M4 22L24 6"/>' },
     { id: 'arrow', name: 'Arrow line', svg: '<path d="M4 22L23 7M14 6h9v9"/>' },
     { id: 'darrow', name: 'Double arrow', svg: '<path d="M4 22L24 6M5 13V22h9M23 15V6h-9"/>' },
@@ -21,11 +22,18 @@ KH.shapes = (function () {
   S.renderLine = function (el) {
     var w = KH.px(el.style.width) || 600, h = KH.px(el.style.height) || 40;
     var stroke = el.getAttribute('data-stroke') || '#1d1d1f';
-    var sw = parseFloat(el.getAttribute('data-stroke-width')) || 6;
+    var sw = parseFloat(el.getAttribute('data-stroke-width')) || 4;
     var arrow = el.getAttribute('data-arrow') || 'none';
     var dash = el.getAttribute('data-dash') || '';
     var y = h / 2, head = Math.max(sw * 3.2, 12);
     var x1 = 0, x2 = w, heads = '';
+    if (el.getAttribute('data-cap') === 'bar') { // capped ends (scale bars, error bars) instead of arrowheads
+      var bh = Math.max(sw * 2.5, 7);
+      var bar = function (x) { return '<line x1="' + x + '" y1="' + (y - bh) + '" x2="' + x + '" y2="' + (y + bh) + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>'; };
+      if (arrow === 'end' || arrow === 'both') heads += bar(w - sw / 2);
+      if (arrow === 'start' || arrow === 'both') heads += bar(sw / 2);
+      arrow = 'none';
+    }
     if (arrow === 'end' || arrow === 'both') {
       x2 = w - head * 0.85;
       heads += '<path d="M' + w + ',' + y + ' L' + (w - head) + ',' + (y - head * 0.5) + ' L' + (w - head) + ',' + (y + head * 0.5) + ' Z" fill="' + stroke + '" stroke="none"/>';

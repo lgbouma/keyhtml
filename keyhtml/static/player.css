@@ -16,6 +16,15 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Ari
 .kh-el[data-build-effect="rise"] .kh-build-in{animation:kh-rise .45s cubic-bezier(.2,.7,.3,1)}
 .kh-el[data-build-effect="pop"] .kh-build-in{animation:kh-pop .4s cubic-bezier(.2,.9,.3,1.3)}
 .kh-el[data-build-effect="slide-left"] .kh-build-in{animation:kh-slideleft .45s cubic-bezier(.2,.7,.3,1)}
+/* timed builds (data-at / data-until) */
+.kh-el.kh-wait,.kh-el.kh-gone{visibility:hidden}
+.kh-el.kh-timed-in{animation:kh-fadein .6s ease-out}
+/* movie controls shown while the pointer is over a movie */
+#kh-vbar{position:fixed;display:none;align-items:center;gap:12px;box-sizing:border-box;height:36px;padding:0 14px;border-radius:10px;background:rgba(24,24,26,.82);color:#eee;font-size:13px;font-variant-numeric:tabular-nums;z-index:30;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(6px)}
+#kh-vbar.kh-on{display:flex}
+#kh-vbar button{background:none;border:0;color:#fff;font-size:15px;width:26px;padding:0;cursor:pointer}
+#kh-vbar input{flex:1;min-width:0;accent-color:#fff;cursor:pointer}
+#kh-vbar span{white-space:nowrap;opacity:.85}
 @keyframes kh-fadein{from{opacity:0}to{opacity:1}}
 @keyframes kh-fadeout{from{opacity:1}to{opacity:0}}
 @keyframes kh-rise{from{opacity:0;transform:translateY(40px)}to{opacity:1}}
@@ -30,6 +39,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Ari
 .kh-deck[data-kh-trans="push"].kh-back .kh-slide.kh-leaving{animation:kh-pushout-back .45s cubic-bezier(.4,0,.2,1) forwards}
 .kh-deck[data-kh-trans="zoom"] .kh-slide.kh-enter{animation:kh-zoomin .4s cubic-bezier(.2,.7,.3,1)}
 .kh-deck[data-kh-trans="zoom"] .kh-slide.kh-leaving{animation:kh-fadeout .3s ease-out forwards}
+/* Magic Move: the incoming slide lies over the outgoing one; its background fades in on a layer of its own */
+.kh-deck[data-kh-trans="magic"] .kh-slide.kh-leaving{z-index:0}
+.kh-deck[data-kh-trans="magic"] .kh-slide.kh-enter{z-index:1}
+.kh-slide.kh-mm{background:none!important}
+.kh-mm-bg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
 @keyframes kh-pushin{from{transform:translateX(100%)}to{transform:none}}
 @keyframes kh-pushout{from{transform:none}to{transform:translateX(-100%)}}
 @keyframes kh-pushin-back{from{transform:translateX(-100%)}to{transform:none}}

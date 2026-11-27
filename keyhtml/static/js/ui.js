@@ -216,10 +216,9 @@ KH.ui = (function () {
   U.layoutPicker = function (anchor, cb) {
     var grid = h('div', { class: 'layout-grid' });
     KH.layouts.defs.forEach(function (d) {
-      var lp = h('div', { class: 'lp' + (d.bg ? ' bg' : '') });
-      if (d.bg) lp.style.background = '#0a84ff';
+      var lp = h('div', { class: 'lp' });
       d.preview.forEach(function (b) {
-        lp.appendChild(h('div', { style: { left: (b[0] / 16) + 'px', top: (b[1] / 16) + 'px', width: (b[2] / 16) + 'px', height: (b[3] / 16) + 'px', background: d.bg ? 'rgba(255,255,255,.7)' : null } }));
+        lp.appendChild(h('div', { class: b[4] || '', style: { left: (b[0] / 16) + 'px', top: (b[1] / 16) + 'px', width: (b[2] / 16) + 'px', height: (b[3] / 16) + 'px' } }));
       });
       var item = h('div', { class: 'layout-item' }, lp, d.name);
       item.addEventListener('click', function () { U.closePopovers(); (cb || KH.nav.addSlide)(d.id); });

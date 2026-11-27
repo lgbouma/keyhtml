@@ -76,6 +76,43 @@ class UiSmokeTests(unittest.TestCase):
         self.assertEqual(page.evaluate("KH.model.elements().length"), before)
         self.assertEqual(errors, [])
 
+    def test_new_deck_gradient_and_magic_move(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=fresh.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(500)
+        ev = page.evaluate
+        self.assertEqual(ev("KH.model.theme('--kh-bg')"), '#000000')
+        # a fade shape is a two-stop gradient the inspector can read back
+        ev("KH.toolbar.insertShape('fade')")
+        self.assertEqual(ev("KH.canvas.sel[0].getAttribute('data-fill')"), 'linear|180|#000000|84|#000000|0')
+        self.assertIn('linear-gradient', ev("KH.canvas.sel[0].style.background"))
+        self.assertEqual(ev("KH.model.fillState(KH.canvas.sel[0]).a1"), 84)
+        # duplicating a slide links its objects; Magic Move carries them to their new place
+        ev("KH.nav.duplicate([0])")
+        ev("(()=>{var M=KH.model,e=M.elements()[0];M.setGeom(e,{x:300,y:600});"
+           "M.slide().setAttribute('data-transition','magic');M.slide().setAttribute('data-transition-duration','0.4');M.history.push();})()")
+        links = ev("KH.model.slides().map(s=>KH.model.elements(s).map(e=>e.getAttribute('data-link')))")
+        self.assertEqual(links[0], links[1])
+        self.assertTrue(all(links[0]))
+        ev("KH.io.save()")
+        page.wait_for_timeout(600)
+        self.assertEqual(errors, [])
+        play, perrors = self.page()
+        play.goto(self.base + '/files/fresh.html')
+        play.wait_for_selector('.kh-slide.kh-current')
+        play.wait_for_timeout(300)
+        top = "Math.round(document.querySelector('.kh-slide.kh-current > .kh-el').getBoundingClientRect().top)"
+        start = play.evaluate(top)
+        play.keyboard.press('ArrowRight')
+        play.wait_for_timeout(200)
+        mid = play.evaluate(top)
+        play.wait_for_timeout(500)
+        end = play.evaluate(top)
+        self.assertTrue(start < mid < end, (start, mid, end))
+        self.assertEqual(play.evaluate("document.querySelectorAll('.kh-mm,.kh-mm-bg,.kh-leaving').length"), 0)
+        self.assertEqual(perrors, [])
+
     def test_player_advances(self):
         page, errors = self.page()
         page.goto(self.base + '/files/demo.html')

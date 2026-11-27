@@ -13,7 +13,7 @@
 .kh-body p{margin:0}
 .kh-body ul,.kh-body ol{margin:0;padding-left:1.1em}
 .kh-body li{margin:0.12em 0}
-.kh-body li::marker{color:var(--kh-accent)}
+.kh-body li::marker{color:var(--kh-marker,var(--kh-accent))}
 .kh-body h1,.kh-body h2,.kh-body h3{margin:0;font-family:var(--kh-heading-font);line-height:1.15}
 .kh-body a{color:var(--kh-accent)}
 .kh-body table{border-collapse:collapse;width:100%}

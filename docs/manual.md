@@ -7,9 +7,9 @@ editing, presenting, importing hand-written decks, the file format and the layou
 
 | Toolbar | |
 |---|---|
-| **Add Slide ▾** | layouts: Title, Title & Bullets, Two Column, Section, Image & Caption, Quote, Blank |
+| **Add Slide ▾** | layouts: Title, Title Only, Title & Bullets, Two Column, Full-Bleed Image, Title & Credit, Section, Quote, Blank |
 | **Text** | new text box (also the `T` key) — double-click any text to edit it |
-| **Shape ▾** | rectangles, ellipses, polygons, arrows, lines; shapes can hold text |
+| **Shape ▾** | rectangles, ellipses, polygons, arrows, lines, and a ready-made Fade (see Gradient fills); shapes can hold text |
 | **Media ▾** | image / PDF / movie from a file picker or a path. Or **drag files onto the slide**, or **paste** a screenshot |
 | **Equation** | LaTeX equation block (MathJax, display mode) |
 | **Code** | code block with syntax highlighting: paste the code, pick the language (or auto-detect) and a dark or light theme. Double-click to edit; drag a corner to scale |
@@ -34,6 +34,11 @@ Shortcuts (also under `File ▸ Keyboard Shortcuts`, `⌘/`): `⌘S` save · `�
 With three or more objects selected, right-click ▸ Distribute Horizontally / Vertically (also in the
 inspector's Arrange section) spaces them evenly between the outermost two, allowing for their sizes.
 
+Objects may lie partly or wholly off the slide: the editor shows them dimmed on the pasteboard around
+it (zoom out with `⌘-` to see more of it), where they can be selected and dragged as usual. Playing the
+deck clips them at the slide's edge. This is how an image larger than the slide is positioned, and where
+objects wait before a Magic Move brings them in.
+
 ### Groups
 
 Select two or more objects and press `⌘G` (or right-click ▸ Group). A group moves, rotates, resizes,
@@ -55,12 +60,27 @@ scales the crop with it. Works for PDF-derived figures too.
 While editing text, formatting in the inspector applies to the selection (bold, italic, size, color,
 lists, super/subscript, alignment, links). With the box selected (not editing), it applies to the whole box.
 `Link` (⌘K) hyperlinks the selected text; `#3` jumps to slide 3, anything else opens in a new tab when played.
-Color swatches open a grid of 20 presets (the dark-deck palette first: white, greys, cyan, orange,
-magenta); `Custom…` opens the system color picker, whose picks land on the text that was selected when
+Color swatches open a grid of 20 presets (the dark-deck palette first: white, greys, black, then yellow
+for emphasis and the accent colors); `Custom…` opens the system color picker, whose picks land on the text that was selected when
 it opened, even after you click elsewhere.
 Inline math: `$\sigma_A = 1/\sqrt{s^T C^{-1} s}$` renders when you leave the box; double-click to see
 the source again. `$$ … $$` makes a centered display equation inside the text flow. The **Equation**
 button makes a resizable standalone equation. Macros for the whole deck go in `Document ▸ LaTeX`.
+
+### New-deck defaults
+
+A new deck is 1920×1080, white Arial on black, with yellow (`#fae232`) as the accent and grey (`#a9a9a9`)
+for credits; bullets take the text color. Titles are bold, centered, 64 px and 40 px from the top; text
+keeps 50 px from the slide edges. `Document ▸ Theme` switches to Light, Slate or Warm. Existing decks keep
+their look.
+
+### Gradient fills
+
+A shape's or text box's **Fill** is a solid color (with an opacity), a **Gradient** or a **Radial
+gradient**. A gradient has two colors, each with its own opacity, and a direction (the arrows, or any
+angle). `Shape ▸ Fade` inserts the usual one, a full-width bar that runs from 84% black to clear: put
+the image behind it and the text in front (Arrange ▸ Order). The **Full-Bleed Image** layout comes with
+a fade along the top and one along the bottom; drop the image on the slide and send it to the back.
 
 ### PDFs
 
@@ -70,11 +90,41 @@ SVG is self-contained. Raster images embedded in the PDF stay raster.
 
 ### Builds, transitions, notes
 
-Select objects, open **Animate**, set an order (1, 2, 3…) — the object appears on the n-th click. Effects:
-appear (the default), fade, rise, pop, slide. Transitions (fade, push, zoom) per deck or per slide. Presenter notes
+Select objects, open **Animate**, set an order (1, 2, 3…) — the object appears on the n-th click.
+**Build out** makes it disappear again on a later click (or, with order 0, removes an object that was there
+from the start). **Timed** gives seconds after that click (or after the slide appears) at which the
+object fades in and disappears again, to step through pictures while a movie plays. A movie's **Play at**
+click (Format tab) starts a visible movie on that click. Effects:
+appear (the default), fade, rise, pop, slide. Transitions (fade, push, zoom, Magic Move) per deck or per slide;
+a slide's transition plays on the way into it. Presenter notes
 are typed in the pane under the canvas and shown in the presenter window (`n` while presenting).
 
+### Magic Move
+
+With a slide's transition set to **Magic Move**, objects that are on both the previous slide and this one
+move, resize, rotate and change opacity into their new state, while everything else cross-fades. Going
+back plays it in reverse. The duration (1.5 s unless changed) is set next to the transition.
+
+Which objects count as the same is decided by links:
+
+- Duplicating a slide links every object to its copy; so does copying an object and pasting it on another
+  slide. The usual way to make a Magic Move is therefore: duplicate the slide, rearrange the copy, set
+  the copy's transition to Magic Move.
+- To link two objects by hand, select one, open **Animate ▸ Magic Move** and pick its counterpart in
+  **Previous** or **Next** (the objects of the neighbouring slide, in stacking order). `Automatic`
+  removes the link.
+- Objects without a link are still paired when they show the same image, movie, equation or text.
+- **Exclude this object** keeps an object out: it cross-fades.
+
+Only top-level objects take part (a group moves as one), and objects hidden by a build are left alone.
+A linked object takes its new color and content at once; only its geometry and opacity are animated.
+
 ## Presenting
+
+A movie's **Poster** slider (Format tab) picks the frame it shows until it plays; playback begins at
+**Start at**. While the pointer is over a movie, a bar with play/pause and a scrubber appears along its bottom edge
+(also when the movie lies under other objects). A movie set to autoplay with sound is started muted if
+the browser refuses sound before the first key or click.
 
 Open the `.html`. Keys: `→ ↓ space PgDn` next · `← ↑ PgUp` previous · `Home/End` · digits + `⏎` jump ·
 `f` fullscreen · `o`/`Esc` overview · `b` black · `n` presenter window (current, next, notes, timer) ·
@@ -144,9 +194,15 @@ Element types: `kh-text`, `kh-image`, `kh-video`, `kh-shape` (+ `kh-shape-rect|e
 `kh-math`, `kh-html`, `kh-group` (children are `kh-el`s with geometry relative to the group box; nestable).
 Geometry is inline CSS in slide pixels; rotation is `transform: rotate(…)`. A cropped image has class
 `kh-cropped` and its `<img>` positioned in percent of the box, so the crop survives resizing.
-Per-element attributes: `data-build`, `data-build-effect`, `data-locked`, `data-lock-aspect`; on `kh-html`
-blocks, `data-live="1|0"` forces the editor's live preview on or off.
-Per-slide: `data-transition`, `data-skip`. The `<head>` carries the deck CSS, the player CSS/JS, your
+Movies: `data-autoplay`, `data-start` (seconds), `data-poster` (the frame shown before playing, seconds),
+`data-play-step`. Per-element attributes: `data-build`, `data-build-out`, `data-build-effect`, `data-at` / `data-until`
+(seconds after the build step at which the object appears / disappears), `data-motion="dx|dy|scale|duration|delay"`
+(an automatic move and scale, px and seconds; no editor control yet), on lines `data-cap="bar"`, `data-locked`, `data-lock-aspect`; `data-link`
+(Magic Move: objects sharing an id on neighbouring slides are the same object; `none` excludes one);
+`data-fill="linear|angle|#color1|alpha1|#color2|alpha2"` (or `radial|…`) records a gradient whose CSS is
+in `background`; on `kh-html` blocks, `data-live="1|0"` forces the editor's live preview on or off.
+Per-slide: `data-transition` (`none|fade|push|zoom|magic`), `data-transition-duration` (seconds, Magic
+Move), `data-skip`. The `<head>` carries the deck CSS, the player CSS/JS, your
 custom CSS (`#kh-custom-css`), LaTeX macros (`#kh-macros`) and custom JS (`#kh-custom-js`), all of
 which keyhtml rewrites on save.
 
@@ -166,6 +222,6 @@ tests/                  python unit tests for the server (python -m unittest dis
 
 ## Known limitations of this first pass
 
-Non-rectangular masks, gradient fills, animation timing and build-out effects are not
-implemented. Rich-text editing uses the browser's contenteditable, so pasted text is inserted as plain
+Non-rectangular masks, gradients with more than two stops in the inspector, animation timing and
+build-out effects other than disappearing are not implemented. Rich-text editing uses the browser's contenteditable, so pasted text is inserted as plain
 text. The editor is developed against Chrome; Safari works but has had less testing.

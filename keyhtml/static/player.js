@@ -29,11 +29,14 @@
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 
   // ---- builds -------------------------------------------------------------
+  /* data-build="n": the object appears on the n-th click. data-build-out="m": it disappears on the
+     m-th click (with no data-build it is there from the start). */
   function buildEls(slide) {
-    return Array.prototype.slice.call(slide.querySelectorAll('.kh-el[data-build]')).filter(function (e) {
-      return (parseInt(e.getAttribute('data-build'), 10) || 0) > 0;
+    return Array.prototype.slice.call(slide.querySelectorAll('.kh-el[data-build],.kh-el[data-build-out]')).filter(function (e) {
+      return (parseInt(e.getAttribute('data-build'), 10) || 0) > 0 || (parseInt(e.getAttribute('data-build-out'), 10) || 0) > 0;
     });
   }
+  function unitHidden(u, s) { return u.step > s || (u.out > 0 && s >= u.out); }
   /* Per-bullet builds: a box with data-build-items="1" reveals one item per step, the first built
      item at step data-build. data-build-from="k" keeps items 1..k-1 always visible. Items are the
      top-level <li>s of the box, or its block children (lines) when it has no list. */
@@ -48,7 +51,7 @@
     buildEls(slide).forEach(function (e) {
       var b = parseInt(e.getAttribute('data-build'), 10) || 0;
       var items = e.getAttribute('data-build-items') === '1' ? buildItems(e) : [];
-      if (!items.length) { out.push({ node: e, step: b }); return; }
+      if (!items.length) { out.push({ node: e, step: b, out: parseInt(e.getAttribute('data-build-out'), 10) || 0 }); return; }
       var from = Math.max(1, parseInt(e.getAttribute('data-build-from'), 10) || 1);
       items.forEach(function (it, i) { if (i >= from - 1) out.push({ node: it, step: b + i - (from - 1) }); });
     });
@@ -56,13 +59,15 @@
   }
   function maxStep(slide) {
     var m = 0;
-    buildUnits(slide).forEach(function (u) { m = Math.max(m, u.step); });
+    buildUnits(slide).forEach(function (u) { m = Math.max(m, u.step, u.out || 0); });
+    // a movie with data-play-step="n" starts on the n-th click
+    Array.prototype.forEach.call(slide.querySelectorAll('video[data-play-step],audio[data-play-step]'), function (v) { m = Math.max(m, playStep(v)); });
     return m;
   }
   function applyBuilds(slide, s, animate) {
     buildUnits(slide).forEach(function (u) {
       var e = u.node;
-      var hidden = u.step > s;
+      var hidden = unitHidden(u, s);
       var was = e.classList.contains('kh-hidden');
       e.classList.toggle('kh-hidden', hidden);
       e.classList.remove('kh-build-in');
@@ -71,24 +76,39 @@
   }
 
   // ---- media ----------------------------------------------------------------
+  function playStep(v) { return parseInt(v.getAttribute('data-play-step'), 10) || 0; }
+  /* Where a movie rests and starts. Never exactly 0: without a seek a browser may show a frame from
+     before the movie's start (files with an edit list), and that would be its "first frame". */
+  function startTime(v) { return parseFloat(v.getAttribute('data-start')) || 0.001; }
+  /* At rest a movie shows its poster frame (data-poster, seconds) if it has one, else its start. */
+  function rest(v) {
+    var p = parseFloat(v.getAttribute('data-poster'));
+    try { v.currentTime = p >= 0 ? Math.max(p, 0.001) : startTime(v); } catch (e) {}
+  }
   function mediaIn(slide) {
     if (mode !== 'play') return;
     Array.prototype.forEach.call(slide.querySelectorAll('video,audio'), function (v) {
       var box = v.closest('.kh-el');
       if (box && box.classList.contains('kh-hidden')) { v.pause(); return; }
-      if (v.hasAttribute('data-autoplay') && !v.__khPlayed) {
+      if (v.hasAttribute('data-autoplay') && !v.__khPlayed && step >= playStep(v)) {
         v.__khPlayed = true;
-        try { v.currentTime = parseFloat(v.getAttribute('data-start')) || 0; } catch (e) {}
-        var p = v.play(); if (p && p.catch) p.catch(function () {});
+        try { v.currentTime = startTime(v); } catch (e) {}
+        var p = v.play();
+        // a browser refuses to start a movie with sound before the first key or click: play it muted then
+        if (p && p.catch) p.catch(function () { v.muted = true; var q = v.play(); if (q && q.catch) q.catch(function () {}); });
       }
     });
   }
   function mediaOut(slide) {
     Array.prototype.forEach.call(slide.querySelectorAll('video,audio'), function (v) {
       v.pause(); v.__khPlayed = false;
-      try { v.currentTime = parseFloat(v.getAttribute('data-start')) || 0; } catch (e) {}
+      rest(v);
     });
   }
+  Array.prototype.forEach.call(deck.querySelectorAll('video'), function (v) {
+    var first = function () { if (v.paused && !v.__khPlayed) rest(v); };
+    if (v.readyState >= 1) first(); else v.addEventListener('loadedmetadata', first);
+  });
   if (mode === 'play') {
     Array.prototype.forEach.call(deck.querySelectorAll('video'), function (v) {
       v.addEventListener('click', function (ev) {
@@ -99,6 +119,97 @@
     });
   } else {
     Array.prototype.forEach.call(deck.querySelectorAll('video,audio'), function (v) { v.muted = true; v.removeAttribute('autoplay'); });
+  }
+
+  // ---- movie controls on hover: play / pause and a scrubber, laid over the movie under the pointer
+  var vbar = null, vcur = null;
+  function vfmt(t) { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+  function vbarHide() { vcur = null; if (vbar) vbar.classList.remove('kh-on'); }
+  function setupVideoBar() {
+    vbar = el('div', '', '<button type="button"></button><input type="range" min="0" max="1000" step="1" value="0"><span></span>');
+    vbar.id = 'kh-vbar'; document.body.appendChild(vbar);
+    var btn = vbar.children[0], rng = vbar.children[1], lab = vbar.children[2], drag = false, resume = false;
+    // while the slider is held the movie stands still on the chosen frame; it plays on when released
+    function hold() { drag = true; resume = !!vcur && !vcur.paused; if (resume) vcur.pause(); }
+    function release() {
+      if (!drag) return;
+      drag = false; rng.blur();
+      if (resume && vcur) { var p = vcur.play(); if (p && p.catch) p.catch(function () {}); }
+      resume = false; sync();
+    }
+    function sync() {
+      if (!vcur) return;
+      btn.textContent = (vcur.paused && !resume) ? '\u25B6' : '\u275A\u275A';
+      if (!drag) rng.value = vcur.duration ? Math.round(vcur.currentTime / vcur.duration * 1000) : 0;
+      lab.textContent = vfmt(vcur.currentTime) + ' / ' + vfmt(vcur.duration);
+    }
+    btn.addEventListener('click', function () {
+      if (!vcur) return;
+      if (vcur.paused) { var p = vcur.play(); if (p && p.catch) p.catch(function () {}); } else vcur.pause();
+      btn.blur(); sync();
+    });
+    rng.addEventListener('input', function () { if (vcur && vcur.duration) vcur.currentTime = rng.value / 1000 * vcur.duration; sync(); });
+    rng.addEventListener('pointerdown', hold);
+    rng.addEventListener('change', release);
+    document.addEventListener('pointerup', release);
+    setInterval(sync, 200);
+    document.addEventListener('mousemove', function (e) {
+      if (drag || vbar.contains(e.target)) return;
+      var hit = null, rect = null;
+      if (!overviewOpen()) Array.prototype.forEach.call(slides[cur].querySelectorAll('video'), function (v) {
+        var box = v.closest('.kh-el') || v;
+        if (box.classList.contains('kh-hidden') || box.classList.contains('kh-wait') || box.classList.contains('kh-gone')) return;
+        var r = box.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { hit = v; rect = r; }
+      });
+      if (!hit) { vbarHide(); return; }
+      vcur = hit;
+      var l = Math.max(rect.left, 0), rr = Math.min(rect.right, window.innerWidth), wd = Math.max(160, (rr - l) * 0.8); // 80% of the movie, centered
+      vbar.style.left = ((l + rr - wd) / 2) + 'px'; vbar.style.width = wd + 'px';
+      vbar.style.top = (Math.min(rect.bottom, window.innerHeight) - 48) + 'px';
+      vbar.classList.add('kh-on'); sync();
+    });
+  }
+
+  // ---- timed builds and motion -------------------------------------------------
+  /* Once an object's build step is reached (the slide's arrival for objects without a build):
+     data-at="s" keeps it hidden for another s seconds, data-until="s" hides it again s seconds in,
+     data-motion="dx|dy|scale|duration|delay" (px, px, factor, s, s) moves and scales it. Going
+     backwards, and outside play mode, objects are shown in their end state. */
+  var tl = { timers: [] };
+  function tlEls(slide) { return Array.prototype.slice.call(slide.querySelectorAll('.kh-el[data-at],.kh-el[data-until],.kh-el[data-motion]')); }
+  function tlReset(e) {
+    e.classList.remove('kh-wait', 'kh-gone', 'kh-timed-in');
+    if (e.__khMotion) { try { e.__khMotion.cancel(); } catch (err) {} e.__khMotion = null; }
+  }
+  function tlClear(slide) { tl.timers.forEach(clearTimeout); tl.timers = []; if (slide) tlEls(slide).forEach(tlReset); }
+  function tlStart(e, play) {
+    var at = parseFloat(e.getAttribute('data-at')) || 0, until = parseFloat(e.getAttribute('data-until')) || 0;
+    tlReset(e);
+    if (!play) e.classList.toggle('kh-gone', until > 0);
+    else {
+      if (at > 0) {
+        e.classList.add('kh-wait');
+        tl.timers.push(setTimeout(function () { e.classList.remove('kh-wait'); e.classList.add('kh-timed-in'); }, at * 1000));
+      }
+      if (until > 0) tl.timers.push(setTimeout(function () { e.classList.add('kh-gone'); }, until * 1000));
+    }
+    if (e.hasAttribute('data-motion') && e.animate) {
+      var m = e.getAttribute('data-motion').split('|').map(parseFloat), base = e.style.transform || '';
+      e.__khMotion = e.animate([
+        { transform: 'translate(0px,0px) ' + base + ' scale(1)' },
+        { transform: 'translate(' + (m[0] || 0) + 'px,' + (m[1] || 0) + 'px) ' + base + ' scale(' + (m[2] > 0 ? m[2] : 1) + ')' }],
+        { duration: play ? (m[3] > 0 ? m[3] : 1) * 1000 : 0, delay: play ? (m[4] || 0) * 1000 : 0, fill: 'both', easing: 'ease-in-out' });
+    }
+  }
+  function timeline(slide, same, prevStep, s, dir) {
+    if (mode === 'print') return;
+    if (!same) tlClear(slide);
+    tlEls(slide).forEach(function (e) {
+      var b = parseInt(e.getAttribute('data-build'), 10) || 0;
+      if (b > s) { tlReset(e); return; }
+      if (!same || prevStep < b) tlStart(e, mode === 'play' && dir >= 0);
+    });
   }
 
   // ---- imported section decks: keep their wrapper's show/hide classes in sync ----
@@ -118,6 +229,76 @@
     new MutationObserver(function () { assertWraps(); }).observe(deck, { attributes: true, attributeFilter: ['class'], subtree: true });
   }
 
+  // ---- Magic Move -------------------------------------------------------------
+  /* Transition "magic": objects present on both slides move, resize, rotate and fade from their old
+     state to the new one; everything else cross-fades. Objects are paired by a shared data-link id
+     (set in the editor; kept by duplicating a slide or copy-pasting an object); objects left over
+     are paired by content (same image, movie, equation or text). data-link="none" keeps an object
+     out. Only top-level objects take part (a group moves as one). */
+  var mm = null;
+  function transOf(slide) { return slide.getAttribute('data-transition') || deck.getAttribute('data-transition') || 'none'; }
+  function magicDur(slide) {
+    var d = parseFloat(slide.getAttribute('data-transition-duration') || deck.getAttribute('data-transition-duration'));
+    return (d > 0 ? d : 1.5) * 1000;
+  }
+  function magicEls(slide) {
+    return Array.prototype.filter.call(slide.children, function (e) { return e.classList.contains('kh-el') && !e.classList.contains('kh-hidden'); });
+  }
+  function magicSig(e) {
+    var m = e.querySelector('img,video,audio');
+    return e.className.replace(/\bkh-(el|hidden|build-in)\b/g, '').replace(/\s+/g, ' ').trim() + '|' +
+      (m ? m.getAttribute('src') : e.getAttribute('data-tex') || (e.textContent || '').replace(/\s+/g, ' ').trim());
+  }
+  function magicPairs(a, b) {
+    var A = magicEls(a), B = magicEls(b), usedA = [], usedB = [], pairs = [];
+    function link(e) { return e.getAttribute('data-link') || ''; }
+    function pair(test) {
+      B.forEach(function (y, j) {
+        if (usedB[j] || link(y) === 'none') return;
+        for (var i = 0; i < A.length; i++) {
+          if (!usedA[i] && link(A[i]) !== 'none' && test(A[i], y)) { usedA[i] = usedB[j] = true; pairs.push([A[i], y]); return; }
+        }
+      });
+    }
+    pair(function (x, y) { return link(y) && link(x) === link(y); });
+    var sigA = A.map(magicSig);
+    pair(function (x, y) { return sigA[A.indexOf(x)] === magicSig(y); });
+    return { pairs: pairs, restA: A.filter(function (e, i) { return !usedA[i]; }), restB: B.filter(function (e, j) { return !usedB[j]; }) };
+  }
+  function magicGeom(e) {
+    var m = /rotate\((-?[\d.]+)deg\)/.exec(e.style.transform || '');
+    return { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth || 1, h: e.offsetHeight || 1, r: m ? parseFloat(m[1]) : 0, o: getComputedStyle(e).opacity };
+  }
+  function startMagic(from, to, dur) {
+    var m = magicPairs(from, to), opt = { duration: dur, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'both' };
+    var cs = getComputedStyle(to), bg = el('div', 'kh-mm-bg');
+    ['backgroundColor', 'backgroundImage', 'backgroundSize', 'backgroundPosition', 'backgroundRepeat'].forEach(function (k) { bg.style[k] = cs[k]; });
+    mm = { to: to, bg: bg, anims: [], hidden: [] };
+    // measure everything before changing anything
+    var geo = m.pairs.map(function (p) { return [magicGeom(p[0]), magicGeom(p[1])]; });
+    var inO = m.restB.map(function (e) { return getComputedStyle(e).opacity; }), outO = m.restA.map(function (e) { return getComputedStyle(e).opacity; });
+    to.insertBefore(bg, to.firstChild);
+    to.classList.add('kh-mm');
+    mm.anims.push(bg.animate([{ opacity: 0 }, { opacity: 1 }], opt));
+    m.pairs.forEach(function (p, i) {
+      var f = geo[i][0], t = geo[i][1];
+      var dx = f.x + f.w / 2 - (t.x + t.w / 2), dy = f.y + f.h / 2 - (t.y + t.h / 2);
+      p[0].style.visibility = 'hidden'; mm.hidden.push(p[0]);
+      mm.anims.push(p[1].animate([
+        { transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(' + f.r + 'deg) scale(' + f.w / t.w + ',' + f.h / t.h + ')', opacity: f.o },
+        { transform: 'translate(0px,0px) rotate(' + t.r + 'deg) scale(1,1)', opacity: t.o }], opt));
+    });
+    m.restB.forEach(function (e, i) { mm.anims.push(e.animate([{ opacity: 0 }, { opacity: inO[i] }], opt)); });
+    m.restA.forEach(function (e, i) { mm.anims.push(e.animate([{ opacity: outO[i] }, { opacity: 0 }], opt)); });
+  }
+  function endMagic() {
+    if (!mm) return;
+    mm.anims.forEach(function (a) { try { a.cancel(); } catch (e) {} });
+    mm.hidden.forEach(function (e) { e.style.visibility = ''; });
+    mm.bg.remove(); mm.to.classList.remove('kh-mm');
+    mm = null;
+  }
+
   // ---- navigation -----------------------------------------------------------
   var transTimer = null;
   function show(n, s, dir, silent) {
@@ -126,14 +307,22 @@
     var same = (n === cur && slide.classList.contains('kh-current'));
     if (s == null) s = 0;
     s = Math.max(0, Math.min(maxStep(slide), s | 0));
+    var magic = 0;
     if (!same) {
-      var trans = slide.getAttribute('data-transition') || deck.getAttribute('data-transition') || 'none';
+      endMagic();
+      var trans = transOf(slide);
+      if (dir < 0 && prevSlide) { // going back: a Magic Move plays in reverse, into the slide it came from
+        if (n === cur - 1 && transOf(prevSlide) === 'magic') trans = 'magic';
+        else if (trans === 'magic') trans = 'none';
+      }
       if (dir === 0 || mode !== 'play') trans = 'none';
+      if (trans === 'magic' && (!prevSlide || prevSlide === slide || !slide.animate)) trans = 'none';
+      if (trans === 'magic') magic = magicDur(dir < 0 ? prevSlide : slide);
       allSlides.forEach(function (x) { x.classList.remove('kh-leaving', 'kh-enter'); });
       deck.setAttribute('data-kh-trans', trans);
       deck.classList.toggle('kh-back', dir < 0);
       if (prevSlide && prevSlide !== slide) {
-        mediaOut(prevSlide);
+        mediaOut(prevSlide); tlClear(prevSlide); vbarHide();
         prevSlide.classList.remove('kh-current');
         if (trans !== 'none') prevSlide.classList.add('kh-leaving');
       }
@@ -141,12 +330,14 @@
       assertWraps();
       if (trans !== 'none') slide.classList.add('kh-enter');
       clearTimeout(transTimer);
-      transTimer = setTimeout(function () { allSlides.forEach(function (x) { x.classList.remove('kh-leaving', 'kh-enter'); }); }, 700);
+      transTimer = setTimeout(function () { endMagic(); allSlides.forEach(function (x) { x.classList.remove('kh-leaving', 'kh-enter'); }); }, magic ? magic + 60 : 700);
     }
     var animate = same && s > step;
     var prevIndex = cur, prevStep = step;
     cur = n; step = s;
     applyBuilds(slide, s, animate);
+    if (magic) startMagic(prevSlide, slide, magic);
+    timeline(slide, same, prevStep, s, dir);
     mediaIn(slide);
     updateHash(); updateNum();
     if (!silent) notifyPresenter();
@@ -243,11 +434,12 @@
     d.style.width = W + 'px'; d.style.height = H + 'px';
     var c = slides[i].cloneNode(true);
     c.classList.add('kh-current'); c.classList.remove('kh-leaving', 'kh-enter');
+    Array.prototype.forEach.call(c.querySelectorAll('.kh-wait,.kh-gone'), function (x) { x.classList.remove('kh-wait', 'kh-gone'); });
     Array.prototype.forEach.call(c.querySelectorAll('video,audio'), function (v) { v.removeAttribute('autoplay'); v.muted = true; v.removeAttribute('data-autoplay'); });
     Array.prototype.forEach.call(c.querySelectorAll('[id]'), function (x) { x.removeAttribute('id'); });
     Array.prototype.forEach.call(c.querySelectorAll('[data-kh-wrap]'), function (w) { w.classList.add('on'); w.classList.add('active'); });
     if (hideBuildsAbove != null) {
-      buildUnits(c).forEach(function (u) { u.node.classList.toggle('kh-hidden', u.step > hideBuildsAbove); });
+      buildUnits(c).forEach(function (u) { u.node.classList.toggle('kh-hidden', unitHidden(u, hideBuildsAbove)); });
     } else {
       Array.prototype.forEach.call(c.querySelectorAll('.kh-hidden'), function (e) { e.classList.remove('kh-hidden'); });
     }
@@ -444,7 +636,7 @@
   });
   if (mode === 'play') {
     document.addEventListener('click', function (e) {
-      if (e.target.closest('a,video,audio,button,input,select,textarea,#kh-overview,#kh-help,[contenteditable]')) return;
+      if (e.target.closest('a,video,audio,button,input,select,textarea,#kh-overview,#kh-help,#kh-vbar,[contenteditable]')) return;
       if (blackEl && blackEl.classList.contains('kh-on')) { toggleBlack(); return; }
       next();
     });
@@ -492,6 +684,7 @@
       else show(slideFromHash(), 0, 0);
       layout();
       setTimeout(layout, 50);
+      if (mode === 'play') setupVideoBar();
       if (rehearse) startRehearsal();
     }
   }

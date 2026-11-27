@@ -77,7 +77,14 @@ body.cols-resizing iframe{pointer-events:none}
 #canvas{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;transform:scale(var(--z,1));user-select:none;-webkit-user-select:none;box-shadow:0 0 0 1px rgba(0,0,0,.15),0 10px 40px rgba(0,0,0,.18);background:#fff}
 #canvas .kh-deck{position:absolute;left:0;top:0}
 #canvas .kh-slide{display:none}
-#canvas .kh-slide.kh-current{display:block}
+#canvas .kh-slide.kh-current{display:block;overflow:visible}
+/* The pasteboard: objects that lie partly or wholly off the slide stay visible and selectable around
+   it, dimmed by a veil in the pasteboard color. They are clipped as usual when the deck is played.
+   #pasteboard fills the visible area (and grows with the slide when zoomed in) and clips at its own
+   edge, so off-slide objects never add scrollbars. */
+#pasteboard{flex:1 0 auto;align-self:flex-start;display:flex;min-width:100%;min-height:100%;box-sizing:border-box;overflow:clip}
+#canvas .kh-deck::after{content:"";position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:1;
+  box-shadow:0 0 0 20000px color-mix(in srgb,var(--ui-canvas-bg) 68%,transparent),0 0 0 1px rgba(128,128,128,.55)}
 #canvas .kh-el{cursor:move}
 #canvas .kh-el[data-locked]{cursor:default}
 #canvas .kh-el.kh-editing{cursor:text}
@@ -202,6 +209,9 @@ body.notes-resizing{cursor:row-resize;user-select:none}
 .layout-item .lp{width:120px;height:68px;border:1px solid var(--ui-border2);border-radius:4px;background:#fff;position:relative;overflow:hidden;margin-bottom:4px}
 .layout-item:hover .lp{border-color:var(--ui-accent);box-shadow:0 0 0 1px var(--ui-accent)}
 .lp>div{position:absolute;background:#c9c9ce;border-radius:2px}
+.lp>div.img{background:#8fa3b8;border-radius:0}
+.lp>div.fade-t{background:linear-gradient(180deg,rgba(0,0,0,.75),rgba(0,0,0,0));border-radius:0}
+.lp>div.fade-b{background:linear-gradient(0deg,rgba(0,0,0,.75),rgba(0,0,0,0));border-radius:0}
 .shape-grid{display:grid;grid-template-columns:repeat(4,44px);gap:6px;padding:6px}
 .shape-item{width:44px;height:44px;border:1px solid var(--ui-border);border-radius:6px;background:var(--ui-field);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .shape-item:hover{border-color:var(--ui-accent);background:var(--ui-row-hover)}

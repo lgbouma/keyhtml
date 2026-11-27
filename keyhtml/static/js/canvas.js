@@ -38,6 +38,16 @@ KH.canvas = (function () {
     document.addEventListener('cut', onCut);
     KH.on('slide', function () { if (C.crop) C.exitCrop(true); C.sel = []; C.renderSelection(); KH.emit('select', C.sel); });
     KH.on('change', function () { C.renderSelection(); });
+    // movies on the slide rest on their poster frame (or their start), as they will when played
+    var posters = function () {
+      var s = M.slide(); if (!s) return;
+      KH.$$('video', s).forEach(function (v) {
+        var t = parseFloat(v.getAttribute('data-poster')); if (!(t >= 0)) t = parseFloat(v.getAttribute('data-start')) || 0;
+        var go = function () { if (v.paused) { try { v.currentTime = Math.max(t, 0.001); } catch (e) {} } };
+        if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+      });
+    };
+    KH.on('slide', posters); KH.on('load', posters);
   };
   C.mount = function (deck) {
     canvas.innerHTML = '';
@@ -575,6 +585,7 @@ KH.canvas = (function () {
   }
   C.copySelection = function () {
     if (!C.sel.length) return null;
+    C.sel.forEach(function (el) { if (!M.isNested(el)) M.ensureLink(el); }); // a copy pasted on another slide stays linked (Magic Move)
     var payload = JSON.stringify({ keyhtml: 1, html: C.sel.map(function (el) { return cleanEl(el).outerHTML; }) });
     C.clipboard = payload;
     C.clipboardText = C.sel.map(function (el) { return el.textContent.trim(); }).filter(Boolean).join('\n');
@@ -606,6 +617,7 @@ KH.canvas = (function () {
       }
       M.add(el); els.push(el);
     });
+    M.dedupeLinks(els);
     if (els.length) { C.select(els); M.history.push(); }
     return els;
   };
