@@ -351,6 +351,8 @@ KH.text = (function () {
           var ncs = getComputedStyle(n);
           st.fontSize = Math.round(parseFloat(ncs.fontSize));
           st.color = KH.toHex(ncs.color) || st.color;
+          var hn = n; while (hn && hn !== el && hn.nodeType === 1 && KH.isTransparent(getComputedStyle(hn).backgroundColor)) hn = hn.parentNode;
+          st.hilite = hn && hn !== el && hn.nodeType === 1 && T.body(el).contains(hn) && hn !== T.body(el) ? KH.toHex(getComputedStyle(hn).backgroundColor) : null;
           var a = ['left', 'center', 'right', 'justify'].filter(function (k) { return document.queryCommandState('justify' + k[0].toUpperCase() + k.slice(1)); })[0];
           if (a) st.align = a;
         }

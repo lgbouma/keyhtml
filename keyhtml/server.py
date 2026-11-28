@@ -37,6 +37,7 @@ STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".avif", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".m4v", ".webm", ".mov", ".ogv", ".mkv"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac"}
+DATA_URI_MIME = {".mov": "video/mp4", ".m4v": "video/mp4", ".mkv": "video/webm", ".m4a": "audio/mp4"}
 
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("video/mp4", ".m4v")
@@ -255,6 +256,9 @@ class App:
                 skipped.append(rel_url)
                 return None
             mime = mimetypes.guess_type(p)[0] or "application/octet-stream"
+            # Chrome refuses to load a movie from a data: URI labelled video/quicktime (or x-m4v, x-matroska),
+            # though it plays the same bytes: label these containers as what a browser accepts.
+            mime = DATA_URI_MIME.get(ext, mime)
             with open(p, "rb") as fh:
                 b = fh.read()
             return "data:%s;base64,%s" % (mime, base64.b64encode(b).decode("ascii"))

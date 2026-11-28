@@ -1,4 +1,4 @@
-"""Command line entry point: ``keyhtml [deck.html]``."""
+"""Command line entry point: ``keyhtml [deck.html]`` and ``keyhtml import deck.pptx``."""
 import argparse
 import os
 import sys
@@ -11,7 +11,17 @@ from .server import make_server
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="keyhtml", description="Keynote-like editor for HTML slide decks.")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "import":  # keyhtml import talk.pptx [--pdf talk.pdf]: convert, then open the result
+        from . import pptximport
+        rest = [a for a in argv[1:] if a != "--no-browser"]
+        out = pptximport.main(rest)
+        if "--no-browser" in argv:
+            print("open it with: keyhtml %s" % out)
+            return
+        argv = [out]
+    ap = argparse.ArgumentParser(prog="keyhtml", description="Keynote-like editor for HTML slide decks.",
+                                 epilog="keyhtml import talk.pptx [--pdf talk.pdf] converts a PowerPoint deck (a Keynote export) first.")
     ap.add_argument("file", nargs="?", help="deck .html to open (created if missing)")
     ap.add_argument("--root", help="directory to serve (default: the deck's directory, or cwd)")
     ap.add_argument("--port", type=int, default=8765)

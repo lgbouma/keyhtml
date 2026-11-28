@@ -105,7 +105,7 @@ KH.inspector = (function () {
     // (a click on the slide dismisses it, and macOS keeps the panel bound to this control even after
     // the inspector has been rebuilt). It never falls back to coloring the whole box.
     // A collapsed caret gets the typing color when the picker closes, as before.
-    var saved = null, spans = null, dirty = false, pending = false;
+    var saved = null, spans = null, dirty = false, pending = false, prop = o.prop || 'color';
     var textSel = function () { return o.text && T.editing && T.lastRange && !T.lastRange.collapsed ? T.lastRange : null; };
     var capture = function () {
       var r = textSel(); if (!r) return;
@@ -115,11 +115,11 @@ KH.inspector = (function () {
     var paint = function (v) {
       if (!saved.el.isConnected || (!spans && !saved.range.startContainer.isConnected)) { saved = null; return; }
       if (!spans) {
-        spans = T.styleRange(saved.range, 'color', v);
+        spans = T.styleRange(saved.range, prop, v);
         if (!spans.length) { saved = null; return; }
         var r = document.createRange(); r.setStartBefore(spans[0]); r.setEndAfter(spans[spans.length - 1]);
         saved.range = r; if (T.editing === saved.el) T.setRange(r);
-      } else spans.forEach(function (s) { s.style.color = v; });
+      } else spans.forEach(function (s) { s.style[prop] = v; });
       dirty = true;
       C.renderSelection(); KH.emit('geom');
     };
@@ -247,6 +247,7 @@ KH.inspector = (function () {
     if (m) return basename(m.getAttribute('src'));
     if (M.type(e) === 'group') return M.elements(e).length + ' objects';
     if (e.getAttribute('data-tex')) return e.getAttribute('data-tex').slice(0, 40);
+    if (M.type(e) === 'path') return (e.getAttribute('data-arrow') || 'none') !== 'none' ? 'arrow' : 'freeform';
     if (M.type(e) === 'shape') return (e.getAttribute('data-fill') || /gradient/.test(e.style.background) ? 'gradient ' : '') + KH.shapes.shapeType(e);
     return '';
   }
@@ -392,6 +393,7 @@ KH.inspector = (function () {
       if (type === 'text') { body.appendChild(textSection(el)); body.appendChild(boxSection(el, false)); }
       else if (type === 'shape') { body.appendChild(boxSection(el, true)); body.appendChild(textSection(el)); }
       else if (type === 'line') body.appendChild(lineSection(el));
+      else if (type === 'path') body.appendChild(pathSection(el));
       else if (type === 'image') body.appendChild(imageSection(el));
       else if (type === 'video') body.appendChild(videoSection(el));
       else if (type === 'math') body.appendChild(mathSection(el));
@@ -487,6 +489,7 @@ KH.inspector = (function () {
   function afterResize(e) {
     var t = M.type(e);
     if (t === 'line') KH.shapes.renderLine(e);
+    if (t === 'path') KH.shapes.renderPath(e);
     if (t === 'math') KH.math.syncSizeFromBox(e);
     if (t === 'code') KH.code.syncSizeFromBox(e);
   }
@@ -507,6 +510,8 @@ KH.inspector = (function () {
     s.appendChild(row('Size', stepper(function () { return st.fontSize; }, function (v) { T.setFontSize(v); }, { min: 4, max: 500, step: 2 }), 'px',
       colorCtl(function () { return st.color; }, function (v, live) { T.exec('foreColor', v || '', live); }, { text: true }),
       (function () { var b = btn('Default', T.resetColor); b.title = 'Reset to the deck text color (⌥⌘0)'; return b; })()));
+    if (T.editing === el) s.appendChild(row('Highlight', colorCtl(function () { return st.hilite || null; }, function (v, live) { T.exec('hiliteColor', v || 'transparent', live); }, { text: true, prop: 'backgroundColor', none: true }),
+      h('span', { class: 'unit' }, 'behind the selected text')));
     s.appendChild(row('Style',
       seg([{ v: 'bold', icon: 'bold', title: 'Bold ⌘B' }, { v: 'italic', icon: 'italic', title: 'Italic ⌘I' }, { v: 'underline', icon: 'underline', title: 'Underline ⌘U' }, { v: 'strikeThrough', icon: 'strike', title: 'Strikethrough' }],
         function () { return [st.bold && 'bold', st.italic && 'italic', st.underline && 'underline', st.strike && 'strikeThrough']; }, function (v) { T.exec(v); }),
@@ -568,8 +573,8 @@ KH.inspector = (function () {
       colorCtl(function () { return el.style.borderColor || '#1d1d1f'; }, function (v, live) {
         applySel(function (e) { var w = KH.px(e.style.borderWidth) || 4; e.style.border = w + 'px solid ' + (v || '#1d1d1f'); }, live);
       })));
-    s.appendChild(row('Corners', num(function () { return KH.px(el.style.borderRadius); }, function (v) { applySel(function (e) { e.style.borderRadius = v > 0 ? v + 'px' : ''; }); }, { min: 0, max: 500 }), 'px',
-      check('Shadow', function () { return !!el.style.boxShadow; }, function (v) { applySel(function (e) { e.style.boxShadow = v ? '0 12px 32px rgba(0,0,0,.35)' : ''; }); })));
+    s.appendChild(row('Corners', num(function () { return KH.px(el.style.borderRadius); }, function (v) { applySel(function (e) { e.style.borderRadius = v > 0 ? v + 'px' : ''; }); }, { min: 0, max: 500 }), 'px'));
+    shadowRows(s, el);
     return s;
   }
   function lineSection(el) {
@@ -577,11 +582,43 @@ KH.inspector = (function () {
     function upd(fn, live) { applySel(function (e) { fn(e); KH.shapes.renderLine(e); }, live); }
     s.appendChild(row('Stroke', colorCtl(function () { return el.getAttribute('data-stroke'); }, function (v, live) { upd(function (e) { e.setAttribute('data-stroke', v || '#000'); }, live); }),
       num(function () { return parseFloat(el.getAttribute('data-stroke-width')) || 6; }, function (v) { upd(function (e) { e.setAttribute('data-stroke-width', String(v)); }); }, { min: 1, max: 100 }), 'px'));
-    s.appendChild(row('Arrows', sel([['none', 'None'], ['end', 'End'], ['start', 'Start'], ['both', 'Both']], function () { return el.getAttribute('data-arrow') || 'none'; }, function (v) { upd(function (e) { e.setAttribute('data-arrow', v); }); })));
-    s.appendChild(row('Ends', sel([['', 'Arrowheads'], ['bar', 'Bars (scale bar, error bar)']], function () { return el.getAttribute('data-cap') || ''; }, function (v) { upd(function (e) { if (v) e.setAttribute('data-cap', v); else e.removeAttribute('data-cap'); }); })));
-    s.appendChild(row('Dash', sel([['', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], function () { return el.getAttribute('data-dash') || ''; }, function (v) { upd(function (e) { if (v) e.setAttribute('data-dash', v); else e.removeAttribute('data-dash'); }); })));
+    endRows(s, el, upd);
     s.appendChild(hint('Drag the end handles to change the length; use the rotation handle or the Rotate field for the angle.'));
     return s;
+  }
+  /* which ends carry a mark, the mark's style, and the dash: shared by lines and freeform shapes */
+  function endRows(s, el, upd) {
+    s.appendChild(row('Arrows', sel([['none', 'None'], ['end', 'End'], ['start', 'Start'], ['both', 'Both']], function () { return el.getAttribute('data-arrow') || 'none'; }, function (v) { upd(function (e) { e.setAttribute('data-arrow', v); }); })));
+    s.appendChild(row('Ends', sel(KH.shapes.CAPS, function () { return el.getAttribute('data-cap') || ''; }, function (v) {
+      upd(function (e) { if (v) e.setAttribute('data-cap', v); else e.removeAttribute('data-cap'); e.removeAttribute('data-cap-start'); e.removeAttribute('data-cap-end'); });
+    })));
+    s.appendChild(row('Dash', sel([['', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], function () { return el.getAttribute('data-dash') || ''; }, function (v) { upd(function (e) { if (v) e.setAttribute('data-dash', v); else e.removeAttribute('data-dash'); }); })));
+  }
+  function pathSection(el) {
+    var s = sec('Freeform');
+    function upd(fn, live) { applySel(function (e) { if (M.type(e) !== 'path') return; fn(e); KH.shapes.renderPath(e); }, live); }
+    var attr = function (name) { return function () { var v = el.getAttribute(name); return v && v !== 'none' ? v : null; }; };
+    var put = function (name) { return function (v, live) { upd(function (e) { if (v) e.setAttribute(name, v); else e.removeAttribute(name); }, live); }; };
+    s.appendChild(row('Fill', colorCtl(attr('data-path-fill'), put('data-path-fill'), { none: true })));
+    s.appendChild(row('Stroke', colorCtl(attr('data-stroke'), put('data-stroke'), { none: true }),
+      num(function () { return parseFloat(el.getAttribute('data-stroke-width')) || 0; }, function (v) { upd(function (e) { e.setAttribute('data-stroke-width', String(v)); }); }, { min: 0, max: 100 }), 'px'));
+    endRows(s, el, upd);
+    s.appendChild(hint('A freeform outline. Resizing stretches the outline; the stroke and the arrowheads keep their size.'));
+    return s;
+  }
+  /* Shadow: on/off, color, blur and offset below the object (a white shadow with no offset is a glow). */
+  function shadowOf(e) {
+    var s = e.style.boxShadow || ''; if (!s || s === 'none') return null;
+    var c = (s.match(/rgba?\([^)]*\)|#[0-9a-f]{3,8}/i) || ['#000000'])[0], n = (s.replace(/rgba?\([^)]*\)|#[0-9a-f]{3,8}/i, '').match(/-?[\d.]+(?=px)|\b0\b/g) || []).map(parseFloat);
+    return { color: c, x: n[0] || 0, y: n[1] || 0, blur: n[2] || 0 };
+  }
+  function shadowRows(s, el) {
+    var put = function (fn, live) { applySel(function (e) { var d = shadowOf(e) || { color: 'rgba(0,0,0,.35)', x: 0, y: 12, blur: 32 }; fn(d); e.style.boxShadow = d.x + 'px ' + d.y + 'px ' + d.blur + 'px ' + d.color; }, live); };
+    var on = shadowOf(el);
+    s.appendChild(row('Shadow', check('On', function () { return !!shadowOf(el); }, function (v) { if (v) put(function () {}); else applySel(function (e) { e.style.boxShadow = ''; }); I.refresh(); }),
+      on ? colorCtl(function () { return on.color; }, function (v, live) { put(function (d) { d.color = v || '#000000'; }, live); }) : null));
+    if (on) s.appendChild(row('', num(function () { return shadowOf(el).blur; }, function (v) { put(function (d) { d.blur = v; }); }, { min: 0, max: 300 }), 'px blur',
+      num(function () { return shadowOf(el).y; }, function (v) { put(function (d) { d.y = v; }); }, { min: -300, max: 300 }), 'px down'));
   }
   function imageSection(el) {
     var img = el.querySelector('img');
@@ -609,8 +646,8 @@ KH.inspector = (function () {
     else s.appendChild(hint('Cropped: the box shows a window onto the image. Resizing the box scales the crop with it; double-click the image to adjust it.'));
     s.appendChild(row('Border', num(function () { return KH.px(el.style.borderWidth); }, function (v) { applySel(function (e) { var col = e.style.borderColor || '#1d1d1f'; e.style.border = v > 0 ? v + 'px solid ' + col : ''; }); }, { min: 0, max: 100 }), 'px',
       colorCtl(function () { return el.style.borderColor || '#1d1d1f'; }, function (v, live) { applySel(function (e) { var w = KH.px(e.style.borderWidth) || 4; e.style.border = w + 'px solid ' + (v || '#1d1d1f'); }, live); })));
-    s.appendChild(row('Corners', num(function () { return KH.px(el.style.borderRadius); }, function (v) { applySel(function (e) { e.style.borderRadius = v > 0 ? v + 'px' : ''; e.style.overflow = v > 0 ? 'hidden' : ''; }); }, { min: 0, max: 500 }), 'px',
-      check('Shadow', function () { return !!el.style.boxShadow; }, function (v) { applySel(function (e) { e.style.boxShadow = v ? '0 12px 32px rgba(0,0,0,.35)' : ''; }); })));
+    s.appendChild(row('Corners', num(function () { return KH.px(el.style.borderRadius); }, function (v) { applySel(function (e) { e.style.borderRadius = v > 0 ? v + 'px' : ''; e.style.overflow = v > 0 ? 'hidden' : ''; }); }, { min: 0, max: 500 }), 'px'));
+    shadowRows(s, el);
     s.appendChild(row('Fill', colorCtl(function () { return el.style.backgroundColor || el.style.background; }, function (v, live) { applySel(function (e) { e.style.background = v || ''; }, live); }, { none: true }), hint('behind transparent images')));
     return s;
   }
@@ -624,8 +661,33 @@ KH.inspector = (function () {
       check('Loop', function () { return v && v.hasAttribute('loop'); }, function (on) { attr('loop', on); })));
     s.appendChild(row('', check('Muted', function () { return v && v.hasAttribute('muted'); }, function (on) { attr('muted', on); }),
       check('Controls', function () { return v && v.hasAttribute('controls'); }, function (on) { attr('controls', on); })));
-    s.appendChild(row('Start at', num(function () { return parseFloat(v && v.getAttribute('data-start')) || 0; }, function (x) { applySel(function (e) { var m = e.querySelector('video,audio'); if (m) { if (x > 0) m.setAttribute('data-start', String(x)); else m.removeAttribute('data-start'); } }); }, { min: 0, step: 0.5 }), 's',
-      btn('Preview ▶', function () { KH.ui.toggleVideoPreview(el); })));
+    // Trim: where playing begins and where it stops (or loops back). Dragging shows the frame live.
+    if (v && isFinite(v.duration) && v.duration > 0) {
+      var D = v.duration, t0 = parseFloat(v.getAttribute('data-start')) || 0, t1 = parseFloat(v.getAttribute('data-end')) || D;
+      var trim = function (label, cur, name, off) {
+        var r = h('input', { type: 'range', min: '0', max: String(D), step: '0.01', style: { flex: '1', minWidth: '0' } }), l = h('span', { class: 'unit' }, fmt(cur) + ' s');
+        r.value = String(cur);
+        r.addEventListener('input', function () { v.pause(); try { v.currentTime = Math.max(parseFloat(r.value), 0.001); } catch (e) {} l.textContent = fmt(parseFloat(r.value)) + ' s'; });
+        r.addEventListener('change', function () {
+          var t = KH.round(parseFloat(r.value), 2);
+          applySel(function (e) {
+            var m = e.querySelector('video,audio'); if (!m) return;
+            if (Math.abs(t - off) < 0.02) m.removeAttribute(name); else m.setAttribute(name, String(t));
+            var a = parseFloat(m.getAttribute('data-start')) || 0, b = parseFloat(m.getAttribute('data-end'));
+            if (b > 0 && b <= a + 0.05) { if (name === 'data-start') m.removeAttribute('data-end'); else m.removeAttribute('data-start'); } // keep start before end
+          });
+          I.refresh();
+        });
+        s.appendChild(row(label, r, l));
+      };
+      trim('Start', t0, 'data-start', 0);
+      trim('End', Math.min(t1, D), 'data-end', D);
+      s.appendChild(row('', hint('plays ' + fmt(Math.max(Math.min(t1, D) - t0, 0)) + ' s of ' + fmt(D) + ' s'), btn('Preview ▶', function () { KH.ui.toggleVideoPreview(el); })));
+    } else {
+      if (v) v.addEventListener('loadedmetadata', function () { I.refresh(); }, { once: true });
+      s.appendChild(row('Start at', num(function () { return parseFloat(v && v.getAttribute('data-start')) || 0; }, function (x) { applySel(function (e) { var m = e.querySelector('video,audio'); if (m) { if (x > 0) m.setAttribute('data-start', String(x)); else m.removeAttribute('data-start'); } }); }, { min: 0, step: 0.5 }), 's',
+        btn('Preview ▶', function () { KH.ui.toggleVideoPreview(el); })));
+    }
     // Poster frame: what the movie shows before it plays (as in Keynote). Dragging shows the frame live.
     if (v && v.tagName === 'VIDEO') {
       var dur = v.duration > 0 && isFinite(v.duration) ? v.duration : 0;
@@ -639,7 +701,7 @@ KH.inspector = (function () {
       s.appendChild(row('Poster', pr, pl, v.hasAttribute('data-poster') ? btn('Reset', function () { applySel(function (e) { var m = e.querySelector('video'); if (m) { m.removeAttribute('data-poster'); try { m.currentTime = parseFloat(m.getAttribute('data-start')) || 0.001; } catch (err) {} } }); }) : null));
     }
     s.appendChild(row('Play at', num(function () { return parseInt(v && v.getAttribute('data-play-step'), 10) || 0; }, function (x) { applySel(function (e) { var m = e.querySelector('video,audio'); if (m) { if (x > 0) { m.setAttribute('data-play-step', String(x)); m.setAttribute('data-autoplay', '1'); } else m.removeAttribute('data-play-step'); } }); }, { min: 0, max: 99 }), 'click (0 = when it appears)'));
-    s.appendChild(hint('Poster is the frame shown until the movie plays; playing begins at Start at. Autoplay starts the movie when the slide (or its build step) appears. Without controls, clicking the movie during the talk toggles play/pause. MP4 (H.264) plays everywhere.'));
+    s.appendChild(hint('Poster is the frame shown until the movie plays. Start and End trim it: playing begins at Start and stops at End (or loops back to Start). Autoplay starts the movie when the slide (or its build step) appears. Without controls, clicking the movie during the talk toggles play/pause. MP4 (H.264) plays everywhere.'));
     return s;
   }
   function mathSection(el) {
@@ -751,6 +813,26 @@ KH.inspector = (function () {
         }, { min: 0, max: 600, step: 0.25 });
       };
       s.appendChild(row('Timed', secs('data-at'), 's in', secs('data-until'), 's out'));
+      // an automatic move, turn or resize: data-motion="dx|dy|scale|duration|delay|rotate", started with the
+      // object or on click data-motion-step
+      var MO0 = '0|0|1|1|0|0';
+      var moMore = function (e) { return (e.getAttribute('data-motion') || '').split(';').slice(1).filter(function (t) { return t.trim(); }); }; // further moves, kept as they are
+      var moOf = function (e) { var m = (e.getAttribute('data-motion') || MO0).split(';')[0].split('|').map(parseFloat); while (m.length < 6) m.push(0); return m; };
+      var mo = moOf(el);
+      var setMo = function (i, v) {
+        applySel(function (e) {
+          var m = moOf(e), more = moMore(e); m[i] = v;
+          if (!more.length && !m[0] && !m[1] && (!m[2] || m[2] === 1) && !m[5]) { e.removeAttribute('data-motion'); e.removeAttribute('data-motion-step'); }
+          else e.setAttribute('data-motion', [m.join('|')].concat(more).join(';'));
+        });
+      };
+      var moNum = function (i, o) { return num(function () { return i === 2 ? Math.round((mo[2] || 1) * 100) : (mo[i] || 0); }, function (v) { setMo(i, i === 2 ? v / 100 : v); }, o || {}); };
+      s.appendChild(row('Move', moNum(0), 'X', moNum(1), 'Y'));
+      s.appendChild(row('Resize', moNum(2, { min: 1, max: 5000 }), '%', moNum(5, { step: 15 }), '° turn'));
+      s.appendChild(row('Over', moNum(3, { min: 0, step: 0.25 }), 's, after', moNum(4, { min: 0, step: 0.25 }), 's'));
+      if (el.hasAttribute('data-motion')) s.appendChild(row('At click', num(function () { return parseInt(el.getAttribute('data-motion-step'), 10) || 0; }, function (v) {
+        applySel(function (e) { if (v > 0) e.setAttribute('data-motion-step', String(v)); else e.removeAttribute('data-motion-step'); });
+      }, { min: 0, max: 99 }), '(0 = when the object appears)'));
       var nItems = els.length === 1 ? buildItemCount(el) : 0;
       if (nItems > 1) {
         s.appendChild(row('', check('Build by bullet (one per click)', function () { return el.getAttribute('data-build-items') === '1'; }, function (v) {
@@ -784,6 +866,8 @@ KH.inspector = (function () {
         var n = 1; M.elements(slide).forEach(function (e) { if (C.sel.indexOf(e) < 0) n = Math.max(n, lastStep(e) + 1); });
         applySel(function (e) { setBuild(e, n); });
       })));
+      s.appendChild(hint('Move / Resize: the object glides by X, Y pixels, grows or shrinks and turns, by itself, while the slide is shown.' +
+        (moMore(el).length ? ' This object has ' + moMore(el).length + ' further move' + (moMore(el).length > 1 ? 's' : '') + ' after this one (in the file: data-motion).' : '')));
       s.appendChild(hint('Timed: seconds after the object\'s click (or after the slide appears, with order 0) at which it fades in and disappears again, for example to step through pictures while a movie plays. 0 = not timed.'));
       s.appendChild(hint('Objects with build order N appear on the Nth click. The orange badge on the canvas shows the order. Several objects may share a step.'));
       body.appendChild(s);

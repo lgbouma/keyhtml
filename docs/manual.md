@@ -9,7 +9,7 @@ editing, presenting, importing hand-written decks, the file format and the layou
 |---|---|
 | **Add Slide ▾** | layouts: Title, Title Only, Title & Bullets, Two Column, Full-Bleed Image, Title & Credit, Section, Quote, Blank |
 | **Text** | new text box (also the `T` key) — double-click any text to edit it |
-| **Shape ▾** | rectangles, ellipses, polygons, arrows, lines, and a ready-made Fade (see Gradient fills); shapes can hold text |
+| **Shape ▾** | rectangles, ellipses, polygons, arrows, lines, curves, and a ready-made Fade (see Gradient fills); shapes can hold text |
 | **Media ▾** | image / PDF / movie from a file picker or a path. Or **drag files onto the slide**, or **paste** a screenshot |
 | **Equation** | LaTeX equation block (MathJax, display mode) |
 | **Code** | code block with syntax highlighting: paste the code, pick the language (or auto-detect) and a dark or light theme. Double-click to edit; drag a corner to scale |
@@ -80,7 +80,8 @@ lists, super/subscript, alignment, links). With the box selected (not editing), 
 `Link` (⌘K) hyperlinks the selected text; `#3` jumps to slide 3, anything else opens in a new tab when played.
 Color swatches open a grid of 20 presets (the dark-deck palette first: white, greys, black, then yellow
 for emphasis and the accent colors); `Custom…` opens the system color picker, whose picks land on the text that was selected when
-it opened, even after you click elsewhere.
+it opened, even after you click elsewhere. **Highlight** (shown while editing) paints the background
+behind the selected text; `None` clears it.
 Inline math: `$\sigma_A = 1/\sqrt{s^T C^{-1} s}$` renders when you leave the box; double-click to see
 the source again. `$$ … $$` makes a centered display equation inside the text flow. The **Equation**
 button makes a resizable standalone equation. Macros for the whole deck go in `Document ▸ LaTeX`.
@@ -100,6 +101,18 @@ angle). `Shape ▸ Fade` inserts the usual one, a full-width bar that runs from 
 the image behind it and the text in front (Arrange ▸ Order). The **Full-Bleed Image** layout comes with
 a fade along the top and one along the bottom; drop the image on the slide and send it to the back.
 
+### Lines, curves and line ends
+
+A line's or curve's **Arrows** setting says which ends carry a mark (none, end, start, both) and **Ends**
+says what the mark is: arrowheads, open arrows, bars (a scale bar or an error bar: a line with bars at
+both ends) or dots. **Dash** makes the stroke dashed or dotted.
+
+`Shape ▸ Curve` and `Curved arrow` insert a freeform shape: an outline with its own fill, stroke, ends and
+dash (Format ▸ Freeform). Resizing stretches the outline while the stroke and the end marks keep their
+size; ⇧-drag keeps the proportions. The outline itself is not editable in the editor: it is the `data-d`
+attribute in the file (see File format), which is also how imported Keynote curves and freeform shapes
+arrive.
+
 ### PDFs
 
 A dropped PDF is copied to `<deck>_assets/` and page 1 is converted to `name.p1.svg`. The image's
@@ -112,10 +125,17 @@ Select objects, open **Animate**, set an order (1, 2, 3…) — the object appea
 **Build out** makes it disappear again on a later click (or, with order 0, removes an object that was there
 from the start). **Timed** gives seconds after that click (or after the slide appears) at which the
 object fades in and disappears again, to step through pictures while a movie plays. A movie's **Play at**
-click (Format tab) starts a visible movie on that click. Effects:
+click (Format tab) starts a visible movie on that click; its **Start** and **End** sliders trim the movie to
+the part that should play. Effects:
 appear (the default), fade, rise, pop, slide. Transitions (fade, push, zoom, Magic Move) per deck or per slide;
 a slide's transition plays on the way into it. Presenter notes
 are typed in the pane under the canvas and shown in the presenter window (`n` while presenting).
+
+**Move / Resize** (Animate tab) makes an object glide by X, Y pixels, grow or shrink to a percentage of
+its size and turn by an angle, over the given seconds, after an optional delay. It runs when the object
+appears, or on the click given in **At click**. An object can carry several such moves, each on its own
+click and each starting where the one before ended; the inspector edits the first, further ones are
+added in the file (`data-motion`, see File format). Stepping back returns the object to where it was.
 
 ### Magic Move
 
@@ -145,7 +165,8 @@ A movie's **Poster** slider (Format tab) picks the frame it shows until it plays
 the browser refuses sound before the first key or click.
 
 Open the `.html`. Keys: `→ ↓ space PgDn` next · `← ↑ PgUp` previous · `Home/End` · digits + `⏎` jump ·
-`f` fullscreen · `o`/`Esc` overview · `b` black · `n` presenter window (current, next, notes, timer) ·
+`f` fullscreen · `o` overview · `Esc` back to the editor at the current slide when the deck was opened
+from it (Play, Rehearse), else the overview · `b` black · `n` presenter window (current, next, notes, timer) ·
 `?` help. `talk.html#7` opens slide 7. `talk.html?print` lays out one slide per page for the browser's
 Print → Save as PDF. Movies with *Autoplay* start when their slide (or build step) appears.
 
@@ -157,6 +178,32 @@ slide. Closing the slides window closes the presenter window. The browser counts
 pop-up: until pop-ups are allowed for the editor's address (the icon in the address bar of the slides
 window), it opens on the first key or click in the slides window. Without the editor,
 `talk.html?rehearse` does the same.
+
+## Importing Keynote and PowerPoint decks
+
+```
+keyhtml import talk.pptx --pdf talk.pdf
+```
+
+writes `talk.html` and `talk_assets/` next to the `.pptx` and opens the result in the editor, which draws
+the lines, curves and equations and saves the deck with the player embedded. For a Keynote deck, export
+it twice (`File ▸ Export To ▸ PowerPoint` and `▸ PDF`, one page per slide, hidden slides left out) and
+pass both: the PDF recovers what the PowerPoint export loses, namely highlighted text, the position of
+labels, and the frame an animated GIF rests on. Without `--pdf` the import still works, less exactly.
+`-o other.html` chooses the output, `--force` overwrites an existing one, `--no-browser` only converts.
+
+Converted: text with its runs, lists, sub- and superscripts and equations (to LaTeX), shapes, lines with
+their ends, freeform outlines, gradient and image fills, shadows, pictures with crops and shape masks,
+tables, movies, builds (by object or by paragraph, timed ones, build-outs), moves along a straight path,
+Magic Move transitions with their object links, hidden slides and presenter notes. Movies the browser
+cannot play (anything but H.264, VP8/9 or AV1) are transcoded, and large animated GIFs become looping
+movies; both need `ffmpeg` on the PATH. The import itself needs Pillow (`pip install "keyhtml[import]"`).
+
+What the export does not carry, and so the import cannot know: whether a movie loops (`--loop 1,7` names
+the slides whose movies should) and whether a movie that starts on a click should rather start with its
+slide (`--autoplay 4`); vector figures (a PDF placed in Keynote arrives as a bitmap at about twice the
+slide's resolution: drop the original PDF on the slide to get vectors back); image adjustments; and
+build effects other than appearing, which become a plain appear.
 
 ## Importing existing HTML decks
 
@@ -208,14 +255,21 @@ listeners, so replace the old navigation block with a few lines using the hooks 
 </div>
 ```
 
-Element types: `kh-text`, `kh-image`, `kh-video`, `kh-shape` (+ `kh-shape-rect|ellipse|triangle|…|line`),
+Element types: `kh-text`, `kh-image`, `kh-video`, `kh-shape` (+ `kh-shape-rect|ellipse|triangle|…|line|path`),
 `kh-math`, `kh-html`, `kh-group` (children are `kh-el`s with geometry relative to the group box; nestable).
+A freeform shape (`kh-shape-path`) keeps its outline in `data-d` (SVG path commands `M L C Q Z` in absolute
+coordinates) with the size of that coordinate space in `data-vb="width height"`, plus `data-path-fill`,
+`data-stroke`, `data-stroke-width`, `data-dash`, `data-arrow` and `data-flip="h|v|hv"`; the editor draws
+the `<svg>` from these, as it does for lines, so a hand-written line or path needs no `<svg>` inside.
 Geometry is inline CSS in slide pixels; rotation is `transform: rotate(…)`. A cropped image has class
 `kh-cropped` and its `<img>` positioned in percent of the box, so the crop survives resizing.
 Movies: `data-autoplay`, `data-start` (seconds), `data-poster` (the frame shown before playing, seconds),
-`data-play-step`. An image's shape mask is an inline `clip-path` on its box. Per-element attributes: `data-build`, `data-build-out`, `data-build-effect`, `data-at` / `data-until`
-(seconds after the build step at which the object appears / disappears), `data-motion="dx|dy|scale|duration|delay"`
-(an automatic move and scale, px and seconds; no editor control yet), on lines `data-cap="bar"`, `data-locked`, `data-lock-aspect`; `data-link`
+`data-end` (seconds: where it stops, or loops back to its start), `data-play-step`. An image's shape mask is an inline `clip-path` on its box. Per-element attributes: `data-build`, `data-build-out`, `data-build-effect`, `data-at` / `data-until`
+(seconds after the build step at which the object appears / disappears), `data-motion="dx|dy|scale|duration|delay|rotate|step"`
+(an automatic move, resize and turn, in px, seconds and degrees; several moves separated by `;` follow one
+another, each on its own click; `data-motion-step` is the click of the first), on lines and paths
+`data-arrow="none|end|start|both"` and `data-cap="open|bar|dot"` (the end marks; `data-cap-start` /
+`data-cap-end` set one end only), `data-locked`, `data-lock-aspect`; `data-link`
 (Magic Move: objects sharing an id on neighbouring slides are the same object; `none` excludes one);
 `data-fill="linear|angle|#color1|alpha1|#color2|alpha2"` (or `radial|…`) records a gradient whose CSS is
 in `background`; on `kh-html` blocks, `data-live="1|0"` forces the editor's live preview on or off.
@@ -230,6 +284,7 @@ which keyhtml rewrites on save.
 keyhtml/__main__.py     CLI
 keyhtml/server.py       local HTTP server + file/asset API
 keyhtml/pdfconvert.py   PDF → SVG backends
+keyhtml/pptximport.py   keyhtml import: PowerPoint / Keynote export → keyhtml deck
 keyhtml/static/         editor (editor.html, editor.css, js/*; js/preview.js is the live preview of
                         scripted HTML blocks) and the runtime embedded in decks
                         (deck.css, player.css, player.js); vendor/mathjax and

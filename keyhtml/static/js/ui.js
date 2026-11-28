@@ -208,7 +208,11 @@ KH.ui = (function () {
 
   U.toggleVideoPreview = function (el) {
     var v = el.querySelector('video,audio'); if (!v) return;
-    if (v.paused) { v.muted = false; var p = v.play(); if (p && p.catch) p.catch(function () { KH.toast('Could not play this file in the browser', 'error'); }); }
+    if (v.paused) {
+      var a = parseFloat(v.getAttribute('data-start')) || 0.001, b = parseFloat(v.getAttribute('data-end')) || 0;
+      try { v.currentTime = a; } catch (e) {}
+      if (!v.__khEnd) { v.__khEnd = true; v.addEventListener('timeupdate', function () { var e2 = parseFloat(v.getAttribute('data-end')) || 0; if (e2 && !v.paused && v.currentTime >= e2) v.pause(); }); }
+      v.muted = false; var p = v.play(); if (p && p.catch) p.catch(function () { KH.toast('Could not play this file in the browser', 'error'); }); }
     else { v.pause(); }
   };
 
@@ -230,7 +234,7 @@ KH.ui = (function () {
     var grid = h('div', { class: 'shape-grid' });
     KH.shapes.types.forEach(function (t) {
       var item = h('div', { class: 'shape-item', title: t.name });
-      item.innerHTML = '<svg viewBox="0 0 28 28" fill="' + (/line|arrow$/.test(t.id) && t.id !== 'rarrow' && t.id !== 'larrow' ? 'none' : '#4a90d9') + '" stroke="#2d6fb5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">' + t.svg + '</svg>';
+      item.innerHTML = '<svg viewBox="0 0 28 28" fill="' + (/line|arrow$|^curve$/.test(t.id) && t.id !== 'rarrow' && t.id !== 'larrow' ? 'none' : '#4a90d9') + '" stroke="#2d6fb5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">' + t.svg + '</svg>';
       item.addEventListener('click', function () { U.closePopovers(); KH.toolbar.insertShape(t.id); });
       grid.appendChild(item);
     });

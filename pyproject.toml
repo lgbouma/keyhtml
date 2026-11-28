@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pymupdf>=1.23"]
+import = ["pillow", "pymupdf>=1.23"]
 
 [project.scripts]
 keyhtml = "keyhtml.__main__:main"

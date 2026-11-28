@@ -65,6 +65,7 @@ KH.model = (function () {
     if (c.contains('kh-image')) return 'image';
     if (c.contains('kh-video')) return 'video';
     if (c.contains('kh-shape-line')) return 'line';
+    if (c.contains('kh-shape-path')) return 'path';
     if (c.contains('kh-shape')) return 'shape';
     if (c.contains('kh-math')) return 'math';
     if (c.contains('kh-code')) return 'code';
@@ -201,6 +202,7 @@ KH.model = (function () {
         k.spans.forEach(function (s) { s.el.style.fontSize = KH.round(s.fs * fsc, 1) + 'px'; });
       }
       if (k.type === 'line') KH.shapes.renderLine(k.el);
+      else if (k.type === 'path') KH.shapes.renderPath(k.el);
       else if (k.type === 'math') KH.math.syncSizeFromBox(k.el);
       else if (k.type === 'code') KH.code.syncSizeFromBox(k.el);
       else if (k.type === 'group') M.scaleGroupTo(k.el, k.snap, g.w, g.h);
@@ -310,6 +312,18 @@ KH.model = (function () {
       el.setAttribute('data-arrow', o.arrow || 'none');
       if (o.dash) el.setAttribute('data-dash', o.dash);
       KH.shapes.renderLine(el);
+      return el;
+    },
+    /* a freeform outline: o.d in the units of o.vb ("w h"); see KH.shapes.renderPath */
+    path: function (o) {
+      o = o || {};
+      var el = baseEl('kh-shape kh-shape-path', { x: o.x != null ? o.x : 710, y: o.y != null ? o.y : 415, w: o.w || 500, h: o.h || 250 });
+      el.setAttribute('data-d', o.d || 'M0,100 C30,0 150,0 200,70'); el.setAttribute('data-vb', o.vb || '200 100');
+      el.setAttribute('data-stroke', o.stroke || (M.deck && KH.toHex(M.theme('--kh-color'))) || '#1d1d1f');
+      el.setAttribute('data-stroke-width', String(o.strokeWidth || 4));
+      el.setAttribute('data-arrow', o.arrow || 'none');
+      if (o.fill) el.setAttribute('data-path-fill', o.fill);
+      KH.shapes.renderPath(el);
       return el;
     },
     math: function (o) {

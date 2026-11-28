@@ -62,6 +62,7 @@
     buildUnits(slide).forEach(function (u) { m = Math.max(m, u.step, u.out || 0); });
     // a movie with data-play-step="n" starts on the n-th click
     Array.prototype.forEach.call(slide.querySelectorAll('video[data-play-step],audio[data-play-step]'), function (v) { m = Math.max(m, playStep(v)); });
+    Array.prototype.forEach.call(slide.querySelectorAll('.kh-el[data-motion]'), function (e) { motionSegs(e).forEach(function (g) { m = Math.max(m, g.step); }); });
     return m;
   }
   function applyBuilds(slide, s, animate) {
@@ -80,6 +81,28 @@
   /* Where a movie rests and starts. Never exactly 0: without a seek a browser may show a frame from
      before the movie's start (files with an edit list), and that would be its "first frame". */
   function startTime(v) { return parseFloat(v.getAttribute('data-start')) || 0.001; }
+  /* data-end (seconds) trims the movie: it stops there, or goes back to its start when it loops. */
+  function endTime(v) { var e = parseFloat(v.getAttribute('data-end')); return e > 0 ? e : 0; }
+  function trimmed(v) { return endTime(v) > 0 || (v.hasAttribute('loop') && v.hasAttribute('data-start')); }
+  function vplay(v) { // play; from the start when the movie stands at its end
+    var e = endTime(v);
+    if (e && v.currentTime >= e - 0.05) { try { v.currentTime = startTime(v); } catch (err) {} }
+    var p = v.play(); if (p && p.catch) p.catch(function () {});
+  }
+  function watchTrim(v) {
+    if (v.__khTrim) return; v.__khTrim = true;
+    var tick = function () {
+      if (v.paused || v.ended) return;
+      var e = endTime(v), loop = v.hasAttribute('loop');
+      if (!e && loop && v.duration) e = v.duration - 0.06; // loop back to data-start, not to 0
+      if (e && v.currentTime >= e && !v.__khHeld) {
+        if (loop) { try { v.currentTime = startTime(v); } catch (err) {} }
+        else { v.pause(); try { v.currentTime = e; } catch (err) {} return; }
+      }
+      requestAnimationFrame(tick);
+    };
+    v.addEventListener('play', function () { if (trimmed(v)) requestAnimationFrame(tick); });
+  }
   /* At rest a movie shows its poster frame (data-poster, seconds) if it has one, else its start. */
   function rest(v) {
     var p = parseFloat(v.getAttribute('data-poster'));
@@ -109,12 +132,13 @@
     var first = function () { if (v.paused && !v.__khPlayed) rest(v); };
     if (v.readyState >= 1) first(); else v.addEventListener('loadedmetadata', first);
   });
+  Array.prototype.forEach.call(deck.querySelectorAll('video,audio'), watchTrim);
   if (mode === 'play') {
     Array.prototype.forEach.call(deck.querySelectorAll('video'), function (v) {
       v.addEventListener('click', function (ev) {
         if (v.hasAttribute('controls')) return;
         ev.stopPropagation();
-        if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } else v.pause();
+        if (v.paused) vplay(v); else v.pause();
       });
     });
   } else {
@@ -123,7 +147,7 @@
 
   // ---- movie controls on hover: play / pause and a scrubber, laid over the movie under the pointer
   var vbar = null, vcur = null;
-  function vfmt(t) { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
+  function vfmt(t) { t = Math.max(0, Math.floor((t || 0) + 0.05)); return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2); }
   function vbarHide() { vcur = null; if (vbar) vbar.classList.remove('kh-on'); }
   function setupVideoBar() {
     vbar = el('div', '', '<button type="button"></button><input type="range" min="0" max="1000" step="1" value="0"><span></span>');
@@ -134,26 +158,41 @@
     function release() {
       if (!drag) return;
       drag = false; rng.blur();
-      if (resume && vcur) { var p = vcur.play(); if (p && p.catch) p.catch(function () {}); }
+      if (resume && vcur) vplay(vcur);
       resume = false; sync();
+    }
+    // the scrubber spans the trimmed part of the movie (data-start .. data-end)
+    function span() {
+      var lo = parseFloat(vcur.getAttribute('data-start')) || 0, hi = endTime(vcur) || vcur.duration || 0;
+      if (!(hi > lo)) { lo = 0; hi = vcur.duration || 0; }
+      return [lo, hi];
     }
     function sync() {
       if (!vcur) return;
+      var sp = span(), len = sp[1] - sp[0], t = Math.min(Math.max(vcur.currentTime - sp[0], 0), len || 0);
       btn.textContent = (vcur.paused && !resume) ? '\u25B6' : '\u275A\u275A';
-      if (!drag) rng.value = vcur.duration ? Math.round(vcur.currentTime / vcur.duration * 1000) : 0;
-      lab.textContent = vfmt(vcur.currentTime) + ' / ' + vfmt(vcur.duration);
+      if (!drag) rng.value = len ? Math.round(t / len * 1000) : 0;
+      lab.textContent = vfmt(t) + ' / ' + vfmt(len);
     }
     btn.addEventListener('click', function () {
       if (!vcur) return;
-      if (vcur.paused) { var p = vcur.play(); if (p && p.catch) p.catch(function () {}); } else vcur.pause();
+      if (vcur.paused) vplay(vcur); else vcur.pause();
       btn.blur(); sync();
     });
-    rng.addEventListener('input', function () { if (vcur && vcur.duration) vcur.currentTime = rng.value / 1000 * vcur.duration; sync(); });
+    rng.addEventListener('input', function () { if (vcur && vcur.duration) { var sp = span(); vcur.currentTime = Math.max(sp[0] + rng.value / 1000 * (sp[1] - sp[0]), 0.001); } sync(); });
     rng.addEventListener('pointerdown', hold);
     rng.addEventListener('change', release);
     document.addEventListener('pointerup', release);
     setInterval(sync, 200);
+    // Shown only once the pointer really moves: a browser also sends "mousemove" when a page opens, or
+    // changes, under a pointer that is at rest. Hidden again after 2.5 s without movement.
+    var mx = null, my = null, idle = 0;
     document.addEventListener('mousemove', function (e) {
+      var still = mx === null || (Math.abs(e.screenX - mx) < 2 && Math.abs(e.screenY - my) < 2);
+      if (mx === null || !still) { mx = e.screenX; my = e.screenY; }
+      if (still) return;
+      clearTimeout(idle);
+      idle = setTimeout(function hide() { if (drag || vbar.matches(':hover')) idle = setTimeout(hide, 1000); else vbarHide(); }, 2500);
       if (drag || vbar.contains(e.target)) return;
       var hit = null, rect = null;
       if (!overviewOpen()) Array.prototype.forEach.call(slides[cur].querySelectorAll('video'), function (v) {
@@ -180,12 +219,12 @@
   function tlEls(slide) { return Array.prototype.slice.call(slide.querySelectorAll('.kh-el[data-at],.kh-el[data-until],.kh-el[data-motion]')); }
   function tlReset(e) {
     e.classList.remove('kh-wait', 'kh-gone', 'kh-timed-in');
-    if (e.__khMotion) { try { e.__khMotion.cancel(); } catch (err) {} e.__khMotion = null; }
+    motionCancel(e);
   }
   function tlClear(slide) { tl.timers.forEach(clearTimeout); tl.timers = []; if (slide) tlEls(slide).forEach(tlReset); }
   function tlStart(e, play) {
     var at = parseFloat(e.getAttribute('data-at')) || 0, until = parseFloat(e.getAttribute('data-until')) || 0;
-    tlReset(e);
+    e.classList.remove('kh-wait', 'kh-gone', 'kh-timed-in');
     if (!play) e.classList.toggle('kh-gone', until > 0);
     else {
       if (at > 0) {
@@ -194,21 +233,50 @@
       }
       if (until > 0) tl.timers.push(setTimeout(function () { e.classList.add('kh-gone'); }, until * 1000));
     }
-    if (e.hasAttribute('data-motion') && e.animate) {
-      var m = e.getAttribute('data-motion').split('|').map(parseFloat), base = e.style.transform || '';
-      e.__khMotion = e.animate([
-        { transform: 'translate(0px,0px) ' + base + ' scale(1)' },
-        { transform: 'translate(' + (m[0] || 0) + 'px,' + (m[1] || 0) + 'px) ' + base + ' scale(' + (m[2] > 0 ? m[2] : 1) + ')' }],
-        { duration: play ? (m[3] > 0 ? m[3] : 1) * 1000 : 0, delay: play ? (m[4] || 0) * 1000 : 0, fill: 'both', easing: 'ease-in-out' });
+  }
+  /* data-motion="dx|dy|scale|duration|delay|rotate|step": the object glides, resizes and turns by itself.
+     Several moves are separated by ";": each starts from where the one before ended, on click `step` (with
+     the object when 0 or left out; data-motion-step gives the first move's click). */
+  function motionSegs(e) {
+    var b = parseInt(e.getAttribute('data-build'), 10) || 0, first = parseInt(e.getAttribute('data-motion-step'), 10) || 0, at = b;
+    return (e.getAttribute('data-motion') || '').split(';').filter(function (t) { return t.trim(); }).map(function (t, i) {
+      var m = t.split('|').map(parseFloat);
+      at = Math.max(at, m[6] > 0 ? m[6] : (i === 0 ? first : 0)); // never before the object, nor before the move it follows
+      return { dx: m[0] || 0, dy: m[1] || 0, sc: m[2] > 0 ? m[2] : 1, dur: m[3] > 0 ? m[3] : 1, delay: m[4] || 0, rot: m[5] || 0, step: at };
+    });
+  }
+  function motionState(e, segs, n) { // the transform after the first n moves
+    var x = 0, y = 0, r = 0, k = 1;
+    for (var i = 0; i < n; i++) { x += segs[i].dx; y += segs[i].dy; r += segs[i].rot; k *= segs[i].sc; }
+    return 'translate(' + x + 'px,' + y + 'px) ' + (e.style.transform || '') + ' rotate(' + r + 'deg) scale(' + k + ')';
+  }
+  function motionCancel(e) {
+    (e.__khMotions || []).forEach(function (a) { try { a.cancel(); } catch (err) {} });
+    e.__khMotions = null;
+  }
+  function motionRun(e, from, to, ms, delay) {
+    (e.__khMotions = e.__khMotions || []).push(e.animate([{ transform: from }, { transform: to }], { duration: ms, delay: delay, fill: 'forwards', easing: 'ease-in-out' }));
+  }
+  function motion(e, same, prevStep, s, play) {
+    if (!e.animate) return;
+    var segs = motionSegs(e), count = function (n) { return segs.filter(function (g) { return g.step <= n; }).length; };
+    var now = count(s), before = same ? count(prevStep) : 0;
+    if (!same || s < prevStep || !play) { // arriving, stepping back, or not presenting: straight to the state of this step
+      motionCancel(e);
+      if (!(play && !same)) { if (now) motionRun(e, motionState(e, segs, now), motionState(e, segs, now), 0, 0); return; }
+      before = 0;
     }
+    for (var k = before; k < now; k++) motionRun(e, motionState(e, segs, k), motionState(e, segs, k + 1), segs[k].dur * 1000, segs[k].delay * 1000);
   }
   function timeline(slide, same, prevStep, s, dir) {
     if (mode === 'print') return;
     if (!same) tlClear(slide);
+    var play = mode === 'play' && dir >= 0;
     tlEls(slide).forEach(function (e) {
       var b = parseInt(e.getAttribute('data-build'), 10) || 0;
       if (b > s) { tlReset(e); return; }
-      if (!same || prevStep < b) tlStart(e, mode === 'play' && dir >= 0);
+      if (!same || prevStep < b) tlStart(e, play);
+      if (e.hasAttribute('data-motion')) motion(e, same, prevStep, s, play);
     });
   }
 
@@ -414,12 +482,23 @@
     if (!blackEl) { blackEl = el('div'); blackEl.id = 'kh-black'; document.body.appendChild(blackEl); }
     blackEl.classList.toggle('kh-on');
   }
+  /* Escape in a deck the editor opened (Play, Rehearse) goes back to the editor, at the slide that was
+     showing; anywhere else there is no editor to go to, and Escape opens the overview. */
+  function backToEditor() {
+    var ed = null;
+    try { if (mode === 'play' && window.opener && !window.opener.closed && /^(keyhtml-play|khslides)$/.test(window.name) && window.opener.KH && window.opener.KH.io) ed = window.opener; } catch (e) {}
+    if (!ed) return false;
+    try { ed.postMessage({ kh: 'exit', slide: allSlides.indexOf(slides[cur]), path: location.pathname }, location.origin); } catch (e) { return false; }
+    if (presenterWin && !presenterWin.closed) { try { presenterWin.close(); } catch (e) {} }
+    window.close();
+    return true;
+  }
   function toggleHelp() {
     if (!helpEl) {
       helpEl = el('div', '', '<h3>keyhtml — keyboard</h3>' +
         '<div><kbd>→</kbd><kbd>space</kbd> next build / slide &nbsp; <kbd>←</kbd> previous</div>' +
         '<div><kbd>Home</kbd><kbd>End</kbd> first / last slide &nbsp; <kbd>1</kbd>…<kbd>⏎</kbd> go to slide</div>' +
-        '<div><kbd>f</kbd> fullscreen &nbsp; <kbd>o</kbd> or <kbd>esc</kbd> slide overview</div>' +
+        '<div><kbd>f</kbd> fullscreen &nbsp; <kbd>o</kbd> slide overview &nbsp; <kbd>esc</kbd> back to the editor, or overview</div>' +
         '<div><kbd>b</kbd> black screen &nbsp; <kbd>n</kbd> presenter window with notes</div>' +
         '<div><kbd>?</kbd> this help &nbsp; · &nbsp; add <code>?print</code> to the URL to print / save as PDF</div>');
       helpEl.id = 'kh-help'; document.body.appendChild(helpEl);
@@ -442,6 +521,7 @@
       buildUnits(c).forEach(function (u) { u.node.classList.toggle('kh-hidden', unitHidden(u, hideBuildsAbove)); });
     } else {
       Array.prototype.forEach.call(c.querySelectorAll('.kh-hidden'), function (e) { e.classList.remove('kh-hidden'); });
+      Array.prototype.forEach.call(c.querySelectorAll('.kh-el[data-until]'), function (e) { e.classList.add('kh-gone'); });
     }
     d.appendChild(c);
     return d;
@@ -625,7 +705,7 @@
       case 'End': if (mode === 'presenter') sendNav('goto', slides.length - 1); else show(slides.length - 1, maxStep(slides[slides.length - 1]), 1); break;
       case 'f': case 'F': toggleFullscreen(); break;
       case 'o': case 'O': toggleOverview(); break;
-      case 'Escape': if (!document.fullscreenElement && !document.webkitFullscreenElement) toggleOverview(); else return; break;
+      case 'Escape': if (document.fullscreenElement || document.webkitFullscreenElement) return; if (!backToEditor()) toggleOverview(); break;
       case 'b': case 'B': case '.': if (mode === 'play') toggleBlack(); break;
       case 'n': case 'N': if (mode === 'play') openPresenter(); break;
       case '?': case 'h': case 'H': toggleHelp(); break;
@@ -662,7 +742,10 @@
   function init() {
     if (mode === 'print') {
       document.body.classList.add('kh-print');
-      allSlides.forEach(function (s) { s.classList.add('kh-current'); applyBuilds(s, 9999, false); });
+      allSlides.forEach(function (s) {
+        s.classList.add('kh-current'); applyBuilds(s, 9999, false);
+        Array.prototype.forEach.call(s.querySelectorAll('.kh-el[data-until]'), function (e) { e.classList.add('kh-gone'); });
+      });
       assertWraps();
     } else {
       if (mode === 'presenter') {

@@ -94,6 +94,16 @@ class AppTests(unittest.TestCase):
         p2 = self.app.pdf_page('talk.html', 'talk_assets/fig.pdf', 2)
         self.assertEqual(p2['url'], 'talk_assets/fig.p2.svg')
 
+    def test_export_standalone_labels_quicktime_as_mp4(self):
+        # Chrome will not load a data: URI labelled video/quicktime
+        os.makedirs(os.path.join(self.root, 'talk_assets'), exist_ok=True)
+        with open(os.path.join(self.root, 'talk_assets', 'clip.mov'), 'wb') as f:
+            f.write(b'\x00\x00\x00\x14ftypqt  ')
+        res = self.app.export_standalone('talk.html', '<video src="talk_assets/clip.mov"></video>')
+        with open(res['path'], encoding='utf-8') as f:
+            out = f.read()
+        self.assertIn('src="data:video/mp4;base64,', out)
+
     def test_export_standalone_inlines_assets(self):
         self.app.save('talk.html', 'x')
         self.app.upload('talk.html', 'fig.svg', b'<svg xmlns="http://www.w3.org/2000/svg"/>')

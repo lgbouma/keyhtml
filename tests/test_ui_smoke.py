@@ -113,6 +113,101 @@ class UiSmokeTests(unittest.TestCase):
         self.assertEqual(play.evaluate("document.querySelectorAll('.kh-mm,.kh-mm-bg,.kh-leaving').length"), 0)
         self.assertEqual(perrors, [])
 
+    def test_freeform_shapes_and_line_ends(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=shapes.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        ev = page.evaluate
+        ev("KH.toolbar.insertShape('carrow')")
+        self.assertEqual(ev("KH.model.type(KH.canvas.sel[0])"), 'path')
+        self.assertEqual(ev("KH.canvas.sel[0].querySelectorAll('svg path').length"), 2)   # the curve and its arrowhead
+        # resizing redraws the outline in slide pixels: the stroke keeps its width
+        ev("(()=>{var e=KH.canvas.sel[0]; KH.model.resizeTo(e, 1000, 250); KH.shapes.renderPath(e);})()")
+        self.assertEqual(ev("KH.canvas.sel[0].querySelector('svg').getAttribute('viewBox')"), '0 0 1000 250')
+        self.assertEqual(ev("KH.canvas.sel[0].querySelector('svg path').getAttribute('stroke-width')"), '4')
+        ev("KH.toolbar.insertShape('darrow')")
+        for cap, tag in (('bar', 'line'), ('dot', 'circle'), ('open', 'path')):
+            ev("(()=>{var e=KH.canvas.sel[0]; e.setAttribute('data-cap', '%s'); KH.shapes.renderLine(e);})()" % cap)
+            n = ev("KH.canvas.sel[0].querySelectorAll('svg > %s').length" % tag)
+            self.assertEqual(n, 3 if tag == 'line' else 2, cap)   # the line itself plus two ends
+        self.assertEqual(errors, [])
+
+    def test_imported_deck_is_finished_on_open(self):
+        # what `keyhtml import` writes: slides only, lines and freeform shapes not drawn yet
+        raw = ('<!DOCTYPE html><html><head><meta charset="utf-8"><title>raw</title></head><body>'
+               '<div class="kh-deck" data-width="1920" data-height="1080" style="--kh-bg:#000000;--kh-color:#ffffff"><section class="kh-slide">'
+               '<div class="kh-el kh-shape kh-shape-line" style="left:100px;top:100px;width:400px;height:21px" data-stroke="#ffffff" data-stroke-width="4" data-arrow="end"></div>'
+               '<div class="kh-el kh-shape kh-shape-path" style="left:100px;top:300px;width:300px;height:150px" data-d="M0,100C30,0 150,0 200,70" data-vb="200 100" data-stroke="#ff0000" data-stroke-width="3" data-arrow="end" data-cap="open"></div>'
+               '<aside class="kh-notes"></aside></section></div></body></html>')
+        with open(os.path.join(self.root, 'raw.html'), 'w', encoding='utf-8') as f:
+            f.write(raw)
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=raw.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(600)
+        self.assertEqual(page.evaluate("KH.$$('.kh-shape-line svg, .kh-shape-path svg', KH.model.deck).length"), 2)
+        page.evaluate("KH.io.save()")
+        page.wait_for_timeout(600)
+        with open(os.path.join(self.root, 'raw.html'), encoding='utf-8') as f:
+            saved = f.read()
+        self.assertIn('kh-player-js', saved)
+        self.assertEqual(errors, [])
+
+    def test_moves_on_successive_clicks(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=moves.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        page.evaluate("(()=>{var M=KH.model, e=M.create.shape({type:'rect',x:100,y:100,w:100,h:100}); e.id='mover';"
+                      "e.setAttribute('data-motion','300|0|1|0.2|0|0;0|200|1|0.2|0|0|2'); e.setAttribute('data-motion-step','1'); M.add(e); M.history.push();})()")
+        page.evaluate("KH.io.save()")
+        page.wait_for_timeout(600)
+        play, perrors = self.page()
+        play.goto(self.base + '/files/moves.html')
+        play.wait_for_selector('.kh-slide.kh-current')
+        play.wait_for_timeout(300)
+        where = ("(()=>{var d=document.querySelector('.kh-deck').getBoundingClientRect(), k=1920/d.width, r=document.getElementById('mover').getBoundingClientRect();"
+                 "return [Math.round((r.left-d.left)*k), Math.round((r.top-d.top)*k)]})()")
+        self.assertEqual(play.evaluate(where), [100, 100])
+        play.keyboard.press('ArrowRight')
+        play.wait_for_timeout(500)
+        self.assertEqual(play.evaluate(where), [400, 100])      # the first move, on click 1
+        play.keyboard.press('ArrowRight')
+        play.wait_for_timeout(500)
+        self.assertEqual(play.evaluate(where), [400, 300])      # the second starts where the first ended
+        play.keyboard.press('ArrowLeft')
+        play.wait_for_timeout(200)
+        self.assertEqual(play.evaluate(where), [400, 100])
+        self.assertEqual(perrors, [])
+
+    def test_escape_returns_to_editor_at_slide(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=esc.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        page.evaluate("KH.nav.addSlide('blank'); KH.nav.addSlide('blank'); KH.nav.goto(0)")
+        with page.context.expect_page() as info:
+            page.evaluate("KH.io.playInTab(true)")
+        play = info.value
+        play.wait_for_selector('.kh-slide.kh-current')
+        play.keyboard.press('ArrowRight')
+        play.keyboard.press('ArrowRight')
+        play.wait_for_timeout(300)
+        self.assertEqual(play.evaluate("khPlayer.current().index"), 2)
+        play.keyboard.press('Escape')
+        page.wait_for_timeout(500)
+        self.assertTrue(play.is_closed())
+        self.assertEqual(page.evaluate("KH.model.cur"), 2)       # the slide that was escaped from
+        # a deck opened on its own has no editor to return to: Escape opens the overview
+        alone, aerrors = self.page()
+        alone.goto(self.base + '/files/esc.html')
+        alone.wait_for_selector('.kh-slide.kh-current')
+        alone.keyboard.press('Escape')
+        alone.wait_for_timeout(300)
+        self.assertTrue(alone.evaluate("!!document.querySelector('#kh-overview.kh-on')"))
+        self.assertEqual(errors + aerrors, [])
+
     def test_player_advances(self):
         page, errors = self.page()
         page.goto(self.base + '/files/demo.html')

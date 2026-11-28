@@ -348,6 +348,7 @@ KH.canvas = (function () {
     if (d.autoH && !d.sy && !(d.lock || shift)) delete geom.h;
     M.setGeom(d.el, geom);
     if (d.etype === 'line') KH.shapes.renderLine(d.el);
+    if (d.etype === 'path') KH.shapes.renderPath(d.el);
     if (d.etype === 'math') KH.math.syncSizeFromBox(d.el);
     if (d.etype === 'code') KH.code.syncSizeFromBox(d.el);
     if (d.etype === 'group') M.scaleGroupTo(d.el, d.snap, w, hh);

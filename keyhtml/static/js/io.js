@@ -68,6 +68,7 @@ KH.io = (function () {
       KH.nav.refresh();
       KH.inspector.refresh();
       IO.status();
+      IO.finishImport();
       // a keyhtml deck whose slides had no data-kh-id yet: write the ids so outside edits can be merged
       if (res.exists && res.html.trim() && !imported && M.idsAssigned) IO.markDirty();
       if (imported) KH.toast('Imported a non-keyhtml HTML file: each section became a slide. Save to write it in keyhtml format (a .bak of the original is kept).', 'ok', 7000);
@@ -75,6 +76,31 @@ KH.io = (function () {
       // re-render equations once MathJax is up if the deck has none yet rendered (older files)
       return res;
     }).catch(function (e) { KH.toast('Could not open ' + file + ': ' + e.message, 'error'); throw e; });
+  };
+  /* A deck written by `keyhtml import` (or by hand) may hold lines and freeform shapes that are not drawn
+     yet, and equations that are still TeX: draw them now. An equation marked data-fit keeps the place and
+     the height of the box it was given. The deck is then unsaved, so that the first save writes it whole. */
+  IO.finishImport = function () {
+    var deck = M.deck, n = 0;
+    KH.$$('.kh-shape-line', deck).forEach(function (e) { if (!e.querySelector('svg')) { KH.shapes.renderLine(e); n++; } });
+    KH.$$('.kh-shape-path', deck).forEach(function (e) { if (!e.querySelector('svg')) { KH.shapes.renderPath(e); n++; } });
+    var eqs = KH.$$('.kh-math[data-fit]', deck), inline = KH.$$('[data-inline-math]', deck), file = M.file;
+    var done = function () { M.history.reset(); KH.nav.refresh(); C.renderSelection(); IO.markDirty(); };
+    if (eqs.length || inline.length) KH.math.ready().then(function (ok) {
+      if (!ok || M.file !== file || M.deck !== deck) return;
+      eqs.forEach(function (e) {
+        var x = KH.px(e.style.left), y = KH.px(e.style.top), w = KH.px(e.style.width), hh = KH.px(e.style.height);
+        KH.math.renderElement(e, false);
+        var w2 = KH.px(e.style.width), h2 = KH.px(e.style.height), k = Math.min(w / w2, hh / h2);
+        if (k > 0.3 && k < 3) { w2 *= k; h2 *= k; e.setAttribute('data-fs', String(KH.round(parseFloat(e.getAttribute('data-fs')) * k, 1))); }
+        M.setGeom(e, { x: x + (w - w2) / 2, y: y + (hh - h2) / 2, w: w2, h: h2 });
+        e.removeAttribute('data-fit');
+      });
+      inline.forEach(function (e) { KH.math.renderBody(KH.text.body(e)); e.removeAttribute('data-inline-math'); });
+      done();
+    });
+    if (n) done();
+    return n + eqs.length + inline.length;
   };
   IO.applyCustomCss = function () {
     var st = KH.$('#custom-css');
@@ -282,6 +308,10 @@ KH.io = (function () {
   function endShow() {
     if (!showing) return;
     var sh = showing; showing = null;
+    try { // back in the editor at the slide the show ended on
+      var w = sh.fr.contentWindow, at = w.khPlayer.current().slide;
+      IO.gotoSlide(Array.prototype.indexOf.call(w.document.querySelectorAll('.kh-slide'), at));
+    } catch (e) {}
     if (document.fullscreenElement === sh.ov && document.exitFullscreen) document.exitFullscreen().catch(function () {});
     sh.ov.remove();
     if (sh.pres) try { sh.pres.close(); } catch (e) {}
@@ -332,6 +362,18 @@ KH.io = (function () {
     if (!showing || !showing.pres || ev.source !== showing.pres || !d || !d.kh) return;
     if (d.kh === 'hello') attachPresenter();
     else if (d.kh === 'nav' && showing.fr.contentWindow) showing.fr.contentWindow.postMessage(d, '*');
+  });
+  IO.gotoSlide = function (i) {
+    if (!(i >= 0 && i < M.slides().length) || i === M.cur) return;
+    if (KH.text.editing) KH.text.exit(true);
+    KH.nav.goto(i);
+  };
+  window.addEventListener('message', function (ev) { // Escape in a play tab this editor opened: come back at its slide
+    var d = ev.data;
+    if (ev.origin !== location.origin || !d || d.kh !== 'exit' || !M.file) return;
+    if (decodeURIComponent(d.path || '') !== decodeURIComponent(IO.deckUrl())) return; // the tab shows another deck
+    IO.gotoSlide(d.slide);
+    window.focus();
   });
   IO.showing = function () { return !!showing; };
   IO.endShow = endShow;

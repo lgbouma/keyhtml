@@ -89,6 +89,9 @@ KH.toolbar = (function () {
     if (type === 'line' || type === 'arrow' || type === 'darrow') {
       el = M.create.line({ arrow: type === 'arrow' ? 'end' : type === 'darrow' ? 'both' : 'none' });
       C.centerAt(el, 600, 40);
+    } else if (type === 'curve' || type === 'carrow') {
+      el = M.create.path({ arrow: type === 'carrow' ? 'end' : 'none' });
+      C.centerAt(el, 500, 250);
     } else if (type === 'fade') { // a full-width bar along the top; turn it with the Fill angle
       el = M.create.shape({ type: 'rect', x: 0, y: 0, w: M.W, h: Math.round(M.H * 0.35), gradient: M.FADE });
     } else {

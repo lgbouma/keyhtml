@@ -92,6 +92,7 @@ body.kh-print .kh-deck{position:static;transform:none!important;width:1920px;hei
 body.kh-print .kh-slide{display:block;position:relative;width:1920px;height:1080px;break-after:page;page-break-after:always}
 body.kh-print .kh-slide:last-of-type{break-after:auto;page-break-after:auto}
 body.kh-print .kh-el.kh-hidden,body.kh-print .kh-el .kh-hidden{visibility:visible}
+body.kh-print .kh-el.kh-gone{visibility:hidden}
 body.kh-print #kh-num{display:none}
 @page{size:1920px 1080px;margin:0}
 @media print{html,body{background:#fff}}
