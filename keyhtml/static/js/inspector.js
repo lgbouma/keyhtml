@@ -613,7 +613,7 @@ KH.inspector = (function () {
     return { color: c, x: n[0] || 0, y: n[1] || 0, blur: n[2] || 0 };
   }
   function shadowRows(s, el) {
-    var put = function (fn, live) { applySel(function (e) { var d = shadowOf(e) || { color: 'rgba(0,0,0,.35)', x: 0, y: 12, blur: 32 }; fn(d); e.style.boxShadow = d.x + 'px ' + d.y + 'px ' + d.blur + 'px ' + d.color; }, live); };
+    var put = function (fn, live) { applySel(function (e) { var d = shadowOf(e) || { color: M.slideIsDark() ? '#ffffff' : '#000000', x: 0, y: M.slideIsDark() ? 0 : 1, blur: M.slideIsDark() ? 9 : 15 }; /* a white glow on a dark slide, a soft black shadow on a light one */ fn(d); e.style.boxShadow = d.x + 'px ' + d.y + 'px ' + d.blur + 'px ' + d.color; }, live); };
     var on = shadowOf(el);
     s.appendChild(row('Shadow', check('On', function () { return !!shadowOf(el); }, function (v) { if (v) put(function () {}); else applySel(function (e) { e.style.boxShadow = ''; }); I.refresh(); }),
       on ? colorCtl(function () { return on.color; }, function (v, live) { put(function (d) { d.color = v || '#000000'; }, live); }) : null));

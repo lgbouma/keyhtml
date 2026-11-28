@@ -125,7 +125,7 @@ class UiSmokeTests(unittest.TestCase):
         # resizing redraws the outline in slide pixels: the stroke keeps its width
         ev("(()=>{var e=KH.canvas.sel[0]; KH.model.resizeTo(e, 1000, 250); KH.shapes.renderPath(e);})()")
         self.assertEqual(ev("KH.canvas.sel[0].querySelector('svg').getAttribute('viewBox')"), '0 0 1000 250')
-        self.assertEqual(ev("KH.canvas.sel[0].querySelector('svg path').getAttribute('stroke-width')"), '4')
+        self.assertEqual(ev("KH.canvas.sel[0].querySelector('svg path').getAttribute('stroke-width')"), '2')
         ev("KH.toolbar.insertShape('darrow')")
         for cap, tag in (('bar', 'line'), ('dot', 'circle'), ('open', 'path')):
             ev("(()=>{var e=KH.canvas.sel[0]; e.setAttribute('data-cap', '%s'); KH.shapes.renderLine(e);})()" % cap)
@@ -207,6 +207,27 @@ class UiSmokeTests(unittest.TestCase):
         alone.wait_for_timeout(300)
         self.assertTrue(alone.evaluate("!!document.querySelector('#kh-overview.kh-on')"))
         self.assertEqual(errors + aerrors, [])
+
+    def test_new_objects_follow_the_slide(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=defaults.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        ev = page.evaluate
+        shadow = "(()=>{var e=KH.canvas.sel[0]; KH.inspector.refresh(); var c=Array.from(document.querySelectorAll('#inspector label')).filter(l=>l.textContent.trim()==='On')[0].querySelector('input'); c.click(); return e.style.boxShadow;})()"
+        ev("KH.toolbar.insertShape('rect')")                       # a new deck is black
+        self.assertEqual(ev("KH.toHex(KH.canvas.sel[0].style.backgroundColor)"), '#000000')
+        self.assertEqual(ev("KH.canvas.sel[0].style.borderWidth"), '')
+        self.assertEqual(ev(shadow), 'rgb(255, 255, 255) 0px 0px 9px')
+        ev("(()=>{KH.model.slides()[KH.model.cur].style.background='#ffffff';})()")
+        ev("KH.toolbar.insertShape('rect')")
+        self.assertEqual(ev("KH.toHex(KH.canvas.sel[0].style.backgroundColor)"), '#ffffff')
+        self.assertEqual(ev(shadow), 'rgb(0, 0, 0) 0px 1px 15px')
+        ev("KH.toolbar.insertShape('arrow')")
+        self.assertEqual(ev("KH.canvas.sel[0].getAttribute('data-stroke-width')"), '2')
+        v = ev("(()=>{var v=KH.model.create.video({src:'x.mp4',x:0,y:0,w:10,h:10,autoplay:true,muted:true}).querySelector('video'); return [v.hasAttribute('data-autoplay'), v.hasAttribute('muted')]})()")
+        self.assertEqual(v, [True, True])
+        self.assertEqual(errors, [])
 
     def test_player_advances(self):
         page, errors = self.page()

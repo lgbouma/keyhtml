@@ -260,6 +260,17 @@ KH.model = (function () {
     M.setGeom(el, g);
     return el;
   }
+  /* The current slide's background as #rrggbb (its own solid color, else the deck's), and whether it is
+     dark: new shapes, shadows and lines take their colors from it. */
+  M.slideBg = function () {
+    var s = M.deck && M.slides()[M.cur], c = s && s.style.backgroundColor;
+    var hex = (c && KH.toHex(c)) || (M.deck && KH.toHex(M.theme('--kh-bg'))) || '#ffffff';
+    return /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#ffffff';
+  };
+  M.slideIsDark = function () {
+    var c = M.slideBg();
+    return 0.299 * parseInt(c.slice(1, 3), 16) + 0.587 * parseInt(c.slice(3, 5), 16) + 0.114 * parseInt(c.slice(5, 7), 16) < 128;
+  };
   M.create = {
     text: function (o) {
       o = o || {};
@@ -295,7 +306,7 @@ KH.model = (function () {
       o = o || {};
       var type = o.type || 'rect';
       var el = baseEl('kh-shape kh-shape-' + type, { x: o.x != null ? o.x : 760, y: o.y != null ? o.y : 340, w: o.w || 400, h: o.h || 400 });
-      if (o.gradient) M.setFill(el, o.gradient); else el.style.background = o.fill || '#4a90d9';
+      if (o.gradient) M.setFill(el, o.gradient); else el.style.background = o.fill || M.slideBg(); // a cover-up or backing panel: the slide's own color, no border
       if (o.strokeWidth) el.style.border = o.strokeWidth + 'px solid ' + (o.stroke || '#2d6fb5');
       if (o.radius) el.style.borderRadius = o.radius + 'px';
       if (o.color) el.style.color = o.color;
@@ -308,7 +319,7 @@ KH.model = (function () {
       o = o || {};
       var el = baseEl('kh-shape kh-shape-line', { x: o.x != null ? o.x : 660, y: o.y != null ? o.y : 520, w: o.w || 600, h: o.h || 40 });
       el.setAttribute('data-stroke', o.stroke || (M.deck && KH.toHex(M.theme('--kh-color'))) || '#1d1d1f'); // visible on the deck's background
-      el.setAttribute('data-stroke-width', String(o.strokeWidth || 4));
+      el.setAttribute('data-stroke-width', String(o.strokeWidth || 2));
       el.setAttribute('data-arrow', o.arrow || 'none');
       if (o.dash) el.setAttribute('data-dash', o.dash);
       KH.shapes.renderLine(el);
@@ -320,7 +331,7 @@ KH.model = (function () {
       var el = baseEl('kh-shape kh-shape-path', { x: o.x != null ? o.x : 710, y: o.y != null ? o.y : 415, w: o.w || 500, h: o.h || 250 });
       el.setAttribute('data-d', o.d || 'M0,100 C30,0 150,0 200,70'); el.setAttribute('data-vb', o.vb || '200 100');
       el.setAttribute('data-stroke', o.stroke || (M.deck && KH.toHex(M.theme('--kh-color'))) || '#1d1d1f');
-      el.setAttribute('data-stroke-width', String(o.strokeWidth || 4));
+      el.setAttribute('data-stroke-width', String(o.strokeWidth || 2));
       el.setAttribute('data-arrow', o.arrow || 'none');
       if (o.fill) el.setAttribute('data-path-fill', o.fill);
       KH.shapes.renderPath(el);

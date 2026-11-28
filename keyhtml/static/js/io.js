@@ -215,7 +215,7 @@ KH.io = (function () {
     if (kind === 'video' || kind === 'audio') {
       return mediaSize(res.url, kind).then(function (nat) {
         var fit = kind === 'audio' ? nat : C.fitSize(nat.w, nat.h, 0.8, true);
-        var el = M.create.video({ src: res.url, kind: kind, x: 0, y: 0, w: fit.w, h: fit.h });
+        var el = M.create.video({ src: res.url, kind: kind, x: 0, y: 0, w: fit.w, h: fit.h, autoplay: kind === 'video', muted: kind === 'video' }); // a new movie is silent and starts with its slide
         C.centerAt(el, fit.w, fit.h, point);
         var v = el.querySelector('video,audio'); if (v) v.muted = true;
         C.insert(el);

@@ -93,6 +93,11 @@ for credits; bullets take the text color. Titles are bold, centered, 64 px and 4
 keeps 50 px from the slide edges. `Document ▸ Theme` switches to Light, Slate or Warm. Existing decks keep
 their look.
 
+New objects take their look from the slide they are put on: a shape is filled with the slide's background
+color and has no border (a cover-up or backing panel; give it another Fill as needed), lines and curves are
+2 px in the deck's text color, a shadow is a white glow on a dark slide and a soft black shadow on a light
+one, and a movie is muted and starts with its slide.
+
 ### Gradient fills
 
 A shape's or text box's **Fill** is a solid color (with an opacity), a **Gradient** or a **Radial
