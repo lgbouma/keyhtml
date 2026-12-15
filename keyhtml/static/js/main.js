@@ -161,6 +161,7 @@
   }
   function boot() {
     KH.ui.init(); KH.canvas.init(); KH.preview.init(); KH.nav.init(); KH.inspector.init(); KH.toolbar.init(); KH.io.init(); KH.sync.init();
+    if (KH.desktop) KH.desktop.init();
     initNotes();
     initColumns();
     KH.io.loadAssets().then(function () {
@@ -168,7 +169,7 @@
     }).then(function (info) {
       KH.info = info;
       var sb = KH.$('#sb-right');
-      sb.textContent = 'keyhtml ' + info.version + ' · root ' + info.root + ' · PDF: ' + (info.pdf_backend || 'none (pip install pymupdf)');
+      sb.textContent = 'keyhtml ' + info.version + (KH.desktop ? '' : ' · root ' + info.root) + ' · PDF: ' + (info.pdf_backend || 'none (pip install pymupdf)');
       if (!info.pdf_backend) KH.toast('No PDF converter found. Run: pip install pymupdf', 'error', 8000);
       var params = new URLSearchParams(location.search);
       var file = params.get('file');

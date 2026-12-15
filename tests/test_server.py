@@ -1,15 +1,18 @@
 """Unit tests for the keyhtml server-side App (no browser needed).
 Run:  python -m unittest discover tests
 """
+import http.client
+import json
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from keyhtml import pdfconvert  # noqa: E402
-from keyhtml.server import App, AppError  # noqa: E402
+from keyhtml.server import App, AppError, make_server  # noqa: E402
 
 
 class AppTests(unittest.TestCase):
@@ -113,6 +116,56 @@ class AppTests(unittest.TestCase):
         self.assertIn('data:image/svg+xml;base64,', out)
         self.assertIn('https://x/y.png', out)
         self.assertNotIn('talk_assets/fig.svg', out)
+
+
+class TokenTests(unittest.TestCase):
+    """The desktop app starts the server with a token: nothing else may use the API."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="keyhtml-token-")
+        self.srv, _ = make_server(self.tmp, "127.0.0.1", 0, token="s3cret")
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def request(self, method="GET", path="/api/info", headers=None, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(method, path, body=body, headers=headers or {})
+        r = conn.getresponse()
+        r.read()
+        conn.close()
+        return r.status
+
+    def test_requests_need_the_token(self):
+        self.assertEqual(self.request(), 403)
+        self.assertEqual(self.request(headers={"X-Keyhtml-Token": "wrong"}), 403)
+        self.assertEqual(self.request(headers={"X-Keyhtml-Token": "s3cret"}), 200)
+        self.assertEqual(self.request(path="/edit"), 403)
+        body = json.dumps({"file": "a.html", "html": "<p>x</p>"})
+        self.assertEqual(self.request("POST", "/api/save", body=body), 403)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "a.html")))
+        self.assertEqual(self.request("POST", "/api/save", {"X-Keyhtml-Token": "s3cret"}, body), 200)
+
+    def test_requests_must_name_this_server(self):
+        # a page of another site whose name was re-pointed at 127.0.0.1 (DNS rebinding) sends its own Host
+        self.assertEqual(self.request(headers={"X-Keyhtml-Token": "s3cret", "Host": "evil.example:%d" % self.port}), 403)
+        self.assertEqual(self.request(headers={"X-Keyhtml-Token": "s3cret", "Host": "localhost:%d" % self.port}), 200)
+
+    def test_no_token_means_open_as_before(self):
+        srv, _ = make_server(self.tmp, "127.0.0.1", 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            conn.request("GET", "/api/info")
+            self.assertEqual(conn.getresponse().status, 200)
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 class PdfConvertTests(unittest.TestCase):

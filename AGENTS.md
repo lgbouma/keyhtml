@@ -25,5 +25,9 @@
   Check JS syntax with `node --check <file>`. Test UI changes in headless
   Chrome (e.g. Playwright with `channel="chrome"`) against a scratch copy
   of a deck, served with `keyhtml --root DIR --port N --no-browser`.
+- The desktop app (`desktop/`, Electron) wraps the same server and editor; the editor's side of it is
+  `keyhtml/static/js/desktop.js`, which does nothing in a browser. Test it with `cd desktop && npm test`
+  (the real app with hidden windows, on a scratch deck); `KEYHTML_DESKTOP_APP=…/keyhtml.app/Contents/MacOS/keyhtml`
+  tests a packaged build.
 - Never test against a deck Luke has open: the editor autosaves and merges
   outside changes into it.

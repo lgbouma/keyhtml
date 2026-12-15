@@ -3,6 +3,7 @@ Needs Playwright with Chromium (pip install playwright && playwright install chr
 skipped otherwise.  Run:  python -m unittest tests.test_ui_smoke
 """
 import os
+import re
 import shutil
 import socket
 import sys
@@ -180,6 +181,58 @@ class UiSmokeTests(unittest.TestCase):
         play.wait_for_timeout(200)
         self.assertEqual(play.evaluate(where), [400, 100])
         self.assertEqual(perrors, [])
+
+    def test_print_has_a_page_per_build(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=print.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        # a appears on click 1, b on click 2; c is there and leaves on click 2; t comes 1 s after click 2 and leaves 3 s after it
+        page.evaluate("(()=>{var M=KH.model; KH.nav.addSlide('blank');"
+                      "[['a',{'data-build':'1'}],['b',{'data-build':'2'}],['c',{'data-build-out':'2'}],['t',{'data-build':'2','data-at':'1','data-until':'3'}]].forEach(function(o,i){"
+                      "var e=M.create.shape({type:'rect',x:100+300*i,y:300,w:200,h:200}); e.id=o[0]; Object.keys(o[1]).forEach(function(k){e.setAttribute(k,o[1][k]);}); M.add(e);});"
+                      "M.history.push();})()")
+        page.evaluate("KH.io.save()")
+        page.wait_for_timeout(600)
+        self.assertEqual(errors, [])
+        pr, perrors = self.page()
+        pr.goto(self.base + '/files/print.html?print')
+        pr.wait_for_selector('body.kh-print')
+        shown = pr.evaluate("Array.from(document.querySelectorAll('.kh-slide'), s => Array.from(s.querySelectorAll('[id]'))"
+                            ".filter(e => getComputedStyle(e).visibility === 'visible').map(e => e.id).join(''))")
+        self.assertEqual(shown, ['', 'c', 'ac', 'ab', 'abt', 'ab'])   # the title slide, then the stages of the second slide
+        pdf = pr.pdf(prefer_css_page_size=True, print_background=True)
+        self.assertEqual(len(re.findall(rb'/Type\s*/Page\b', pdf)), 6)
+        self.assertEqual(perrors, [])
+
+    def test_pinch_zooms_at_the_pointer(self):
+        page, errors = self.page()
+        page.goto(self.base + '/edit?file=demo.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(300)
+        # a pinch is a ctrl-wheel: the slide point under the pointer stays put while the zoom changes
+        probe = '''(d) => { var c = document.querySelector('#canvas'), r = c.getBoundingClientRect();
+          var x = r.left + r.width * 0.7, y = r.top + r.height * 0.6, C = KH.canvas;
+          var p0 = C.toSlide({clientX: x, clientY: y}), z0 = C.zoom;
+          for (var i = 0; i < 20; i++) c.dispatchEvent(new WheelEvent('wheel',
+            {deltaY: d, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true}));
+          var p1 = C.toSlide({clientX: x, clientY: y});
+          return [C.zoom / z0, Math.hypot(p1.x - p0.x, p1.y - p0.y), C.fitMode]; }'''
+        ratio, _, fit = page.evaluate(probe, -5)  # (while the slide still fits the window it stays centered)
+        self.assertAlmostEqual(ratio, 2.718, 2)
+        self.assertFalse(fit)
+        ratio, drift, _ = page.evaluate(probe, -2)
+        self.assertGreater(ratio, 1)
+        self.assertLess(drift, 2)
+        ratio, drift, _ = page.evaluate(probe, 1)
+        self.assertLess(ratio, 1)
+        self.assertLess(drift, 2)
+        # a plain scroll does not zoom
+        z = page.evaluate("KH.canvas.zoom")
+        page.mouse.move(700, 450)
+        page.mouse.wheel(0, 120)
+        self.assertEqual(page.evaluate("KH.canvas.zoom"), z)
+        self.assertEqual(errors, [])
 
     def test_escape_returns_to_editor_at_slide(self):
         page, errors = self.page()

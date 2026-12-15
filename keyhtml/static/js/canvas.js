@@ -28,6 +28,7 @@ KH.canvas = (function () {
       if (e.metaKey || e.ctrlKey) window.open(a.href, '_blank', 'noopener');
     });
     wrap.addEventListener('contextmenu', onContextMenu);
+    wrap.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('resize', function () { if (C.fitMode) C.fit(); });
     document.addEventListener('keydown', onKeyDown);
     wrap.addEventListener('dragover', function (e) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; wrap.classList.add('dragging'); });
@@ -77,6 +78,23 @@ KH.canvas = (function () {
     else { var arr = ZOOMS.filter(function (v) { return v < z - 1e-6; }); next = arr.length ? arr[arr.length - 1] : z; }
     C.setZoom(next, false);
   };
+  // Zoom to z keeping the slide point under the pointer (clientX/Y) where it is.
+  C.zoomAt = function (z, clientX, clientY) {
+    z = Math.min(8, Math.max(0.05, z));
+    if (Math.abs(z - C.zoom) < 1e-6) return;
+    var p = C.toSlide({ clientX: clientX, clientY: clientY });
+    C.setZoom(z, false);
+    var r = canvas.getBoundingClientRect();
+    wrap.scrollLeft += r.left + p.x * z - clientX;
+    wrap.scrollTop += r.top + p.y * z - clientY;
+  };
+  // A trackpad pinch arrives as a wheel event with ctrlKey set (as does ctrl- or ⌘-scroll).
+  function onWheel(e) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    var d = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    C.zoomAt(C.zoom * Math.exp(-Math.max(-50, Math.min(50, d)) * 0.01), e.clientX, e.clientY);
+  }
   C.toSlide = function (e) {
     var r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) / C.zoom, y: (e.clientY - r.top) / C.zoom };

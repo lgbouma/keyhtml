@@ -28,6 +28,7 @@ KH.io = (function () {
       if (cb) cb(files); else IO.insertFiles(files);
     });
   };
+  IO.pathLabel = function (file) { return file || ''; }; // how a deck's path is shown (the desktop app shows the full path)
   IO.setAutosave = function (on) { IO.autosave = on; try { localStorage.setItem('keyhtml.autosave', on ? '1' : '0'); } catch (e) {} IO.status(); };
 
   IO.loadAssets = function () {
@@ -72,7 +73,7 @@ KH.io = (function () {
       // a keyhtml deck whose slides had no data-kh-id yet: write the ids so outside edits can be merged
       if (res.exists && res.html.trim() && !imported && M.idsAssigned) IO.markDirty();
       if (imported) KH.toast('Imported a non-keyhtml HTML file: each section became a slide. Save to write it in keyhtml format (a .bak of the original is kept).', 'ok', 7000);
-      else if (!res.exists) KH.toast('New presentation. It will be written to ' + file + ' on save.', '', 3500);
+      else if (!res.exists) KH.toast('New presentation. It will be written to ' + IO.pathLabel(file) + ' on save.', '', 3500);
       // re-render equations once MathJax is up if the deck has none yet rendered (older files)
       return res;
     }).catch(function (e) { KH.toast('Could not open ' + file + ': ' + e.message, 'error'); throw e; });
@@ -123,7 +124,7 @@ KH.io = (function () {
     if (IO.saving) { el.textContent = 'Saving…'; el.className = 'tb-status'; }
     else if (IO.dirty) { el.textContent = IO.autosave ? 'Edited' : 'Unsaved changes'; el.className = 'tb-status dirty'; }
     else { el.textContent = M.file ? 'Saved' : ''; el.className = 'tb-status'; }
-    var sb = KH.$('#sb-left'); if (sb) sb.textContent = (M.file || '') + (M.deck ? '  ·  ' + M.slides().length + ' slides' : '');
+    var sb = KH.$('#sb-left'); if (sb) sb.textContent = IO.pathLabel(M.file) + (M.deck ? '  ·  ' + M.slides().length + ' slides' : '');
   };
   IO.save = function (opts) {
     opts = opts || {};
@@ -138,7 +139,7 @@ KH.io = (function () {
       M.mtime = res.mtime; M.exists = true; IO.dirty = false; IO.saving = false;
       KH.sync.setBase(html, res.mtime, snap);
       IO.status();
-      if (!opts.quiet) KH.toast('Saved ' + M.file + ' (' + KH.fmtBytes(res.size) + ')', 'ok', 1500);
+      if (!opts.quiet) KH.toast('Saved ' + IO.pathLabel(M.file) + ' (' + KH.fmtBytes(res.size) + ')', 'ok', 1500);
       if (IO._again) { IO._again = false; if (IO.dirty) autosaveTimer(); }
     }).catch(function (e) {
       IO.saving = false; IO.status();

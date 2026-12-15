@@ -35,6 +35,10 @@ Options: `--root DIR` (directory the editor may see; default: the deck's directo
 file backend; leave it running while you edit, Ctrl-C to stop. Saving is automatic (toggle in the
 Document tab); a `.bak` of the previous version is kept next to the deck.
 
+There is also a **macOS desktop app**: the same editor in its own windows, with a menu bar, the system's
+open and save panels and its own Python, so nothing else needs installing. Build it with
+`cd desktop && npm install && npm run dist` (see the [manual](docs/manual.md#desktop-app)).
+
 To present, you do not need the server: open `talk.html` directly (double-click, or `open talk.html`).
 `File ▸ Export Standalone HTML` writes `talk_standalone.html` with every asset embedded as a data URI, for
 carrying a single file to another machine.

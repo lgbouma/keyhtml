@@ -15,9 +15,14 @@ Everything is served from 127.0.0.1 only. The server exposes:
   POST /api/pdfpage           {file, pdf, page}   convert another page of an imported PDF
   POST /api/export            {file, html, inline_video} write a single-file standalone copy
   POST /api/reveal            {file} reveal a file in the Finder (macOS)
+  POST /api/pptximport        {pptx, pdf, output, force} convert a PowerPoint deck (a Keynote export)
+
+With a token (the desktop app passes one), every request must carry it in the X-Keyhtml-Token header
+and name this server in its Host header, so that no other program or web page can use the API.
 """
 import base64
 import hashlib
+import hmac
 import json
 import mimetypes
 import os
@@ -53,8 +58,9 @@ class AppError(Exception):
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, token=None):
         self.root = os.path.realpath(os.path.abspath(root))
+        self.token = token or None
 
     # ---- paths -----------------------------------------------------------
     def resolve(self, rel):
@@ -294,6 +300,29 @@ class App:
             subprocess.Popen(["xdg-open", os.path.dirname(p)])
         return {"ok": True}
 
+    def import_pptx(self, pptx_rel, pdf_rel=None, out_rel=None, force=False):
+        """Convert a PowerPoint deck to a keyhtml deck (see pptximport); returns the deck written."""
+        src = self.resolve(pptx_rel or "")
+        if not os.path.isfile(src):
+            raise AppError("no such file: %s" % src, 404)
+        pdf = self.resolve(pdf_rel) if pdf_rel else None
+        if pdf and not os.path.isfile(pdf):
+            raise AppError("no such file: %s" % pdf, 404)
+        out = self.resolve(out_rel) if out_rel else os.path.splitext(src)[0] + ".html"
+        if not out.lower().endswith((".html", ".htm")):
+            out += ".html"
+        if os.path.exists(out) and not force:
+            raise AppError("%s exists" % out, 409)
+        try:
+            from . import pptximport
+            r = pptximport.convert(src, os.path.dirname(out), os.path.splitext(os.path.basename(out))[0], pdf=pdf)
+        except ImportError as e:
+            raise AppError("the import needs Pillow and PyMuPDF (%s)" % e, 500)
+        except SystemExit as e:
+            raise AppError(str(e))
+        return {"file": self.relpath(r["html"]), "path": r["html"], "slides": r["slides"], "objects": r["objects"],
+                "warnings": [w for w, _ in r["warnings"]], "pdf": bool(r["pdf"]), "ffmpeg": bool(r["ffmpeg"])}
+
 
 class Handler(BaseHTTPRequestHandler):
     app = None  # type: App
@@ -388,12 +417,25 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+    def _authorized(self):
+        """With a token set: the request names this server (no DNS rebinding) and carries the token."""
+        token = self.app.token
+        if not token:
+            return True
+        host = (self.headers.get("Host") or "").lower()
+        port = self.server.server_address[1]
+        if host not in ("127.0.0.1:%d" % port, "localhost:%d" % port):
+            return False
+        return hmac.compare_digest((self.headers.get("X-Keyhtml-Token") or "").encode("utf-8"), token.encode("utf-8"))
+
     # ---- routing ---------------------------------------------------------
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
         try:
+            if not self._authorized():
+                return self._error("forbidden", 403)
             self._route_get()
         except AppError as e:
             self._error(str(e), e.status)
@@ -402,6 +444,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if not self._authorized():
+                self._read_body()  # keep the connection in step
+                return self._error("forbidden", 403)
             self._route_post()
         except AppError as e:
             self._error(str(e), e.status)
@@ -480,11 +525,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reveal":
             data = self._read_json()
             return self._json(self.app.reveal(data.get("file")))
+        if path == "/api/pptximport":
+            data = self._read_json()
+            return self._json(self.app.import_pptx(data.get("pptx"), data.get("pdf"), data.get("output"), data.get("force", False)))
         return self._error("not found", 404)
 
 
-def make_server(root, host="127.0.0.1", port=8765, max_tries=20):
-    app = App(root)
+def make_server(root, host="127.0.0.1", port=8765, max_tries=20, token=None):
+    app = App(root, token)
     handler = type("KeyhtmlHandler", (Handler,), {"app": app})
     last = None
     for i in range(max_tries):

@@ -1,7 +1,7 @@
 /* keyhtml player runtime. Embedded in every saved deck; no external dependencies.
    Keys: → ↓ space PgDn: next · ← ↑ PgUp: prev · Home/End · f: fullscreen · o/Esc: overview
          b: black · n: presenter window (notes) · ?: help · digits+Enter: go to slide
-   URL: deck.html#7 opens slide 7 · ?presenter presenter view · ?print one slide per page
+   URL: deck.html#7 opens slide 7 · ?presenter presenter view · ?print one page per build of each slide
         ?rehearse slides in this window, presenter view in a second one beside it (the editor's Rehearse)
    The editor's live preview sets window.__khPreview = {slide, step} before this script runs: one slide,
    all builds shown, no input handling (mode 'preview'). */
@@ -128,10 +128,11 @@
       rest(v);
     });
   }
-  Array.prototype.forEach.call(deck.querySelectorAll('video'), function (v) {
-    var first = function () { if (v.paused && !v.__khPlayed) rest(v); };
+  function restWhenLoaded(v) {
+    var first = function () { if (v.paused && !v.__khPlayed) rest(v); v.__khRested = true; };
     if (v.readyState >= 1) first(); else v.addEventListener('loadedmetadata', first);
-  });
+  }
+  Array.prototype.forEach.call(deck.querySelectorAll('video'), restWhenLoaded);
   Array.prototype.forEach.call(deck.querySelectorAll('video,audio'), watchTrim);
   if (mode === 'play') {
     Array.prototype.forEach.call(deck.querySelectorAll('video'), function (v) {
@@ -278,6 +279,156 @@
       if (!same || prevStep < b) tlStart(e, play);
       if (e.hasAttribute('data-motion')) motion(e, same, prevStep, s, play);
     });
+  }
+
+  // ---- print ------------------------------------------------------------------
+  /* ?print lays the deck out for a printer or a PDF: one page per stage of each slide's builds, in the
+     order a talk shows them. A slide with two reveals makes three pages: the slide as it arrives, then
+     one page per click. Within a click, each timed change (data-at, data-until) and each move that has
+     ended (data-motion) is a stage of its own. A stage that looks like the one before it, such as a
+     click that only starts a movie, gets no page. The slide is its own first page; the others are
+     copies of it. */
+  var copies = []; // [copy, slide] of every page that is a copy
+  function msOf(sec) { return Math.round(sec * 1000); } // whole milliseconds: 0.1 + 0.2 s is the same moment as 0.3 s
+  function moveEnd(g) { return msOf(Math.max(0, g.delay) + g.dur); }
+  function stageTimes(slide, s) { // the moments (ms after click s) at which the slide changes by itself
+    var ts = [0];
+    tlEls(slide).forEach(function (e) {
+      if ((parseInt(e.getAttribute('data-build'), 10) || 0) === s) {
+        ['data-at', 'data-until'].forEach(function (a) { var x = parseFloat(e.getAttribute(a)) || 0; if (x > 0) ts.push(msOf(x)); });
+      }
+      if (e.hasAttribute('data-motion')) motionSegs(e).forEach(function (g) { if (g.step === s) ts.push(moveEnd(g)); });
+    });
+    return ts.sort(function (a, b) { return a - b; }).filter(function (x, i) { return !i || x !== ts[i - 1]; });
+  }
+  /* What `page` (a slide or a copy of one) shows t ms after click s, as a string that differs
+     whenever the picture does; with `apply` the page is also put in that state. */
+  function stage(page, s, t, apply) {
+    var sig = [], off = [];
+    buildUnits(page).forEach(function (u) {
+      var hidden = unitHidden(u, s);
+      if (hidden) off.push(u.node);
+      sig.push(hidden ? 'h' : 's');
+      if (apply) { u.node.classList.remove('kh-build-in'); u.node.classList.toggle('kh-hidden', hidden); }
+    });
+    tlEls(page).forEach(function (e) {
+      var b = parseInt(e.getAttribute('data-build'), 10) || 0;
+      var at = parseFloat(e.getAttribute('data-at')) || 0, until = parseFloat(e.getAttribute('data-until')) || 0;
+      // its timers start on the click that brings the object; a later click finds them run out
+      var wait = b === s && msOf(at) > t, gone = until > 0 && (b < s || (b === s && msOf(until) <= t));
+      var segs = e.hasAttribute('data-motion') ? motionSegs(e) : [];
+      var moved = segs.filter(function (g) { return g.step < s || (g.step === s && moveEnd(g) <= t); }).length;
+      sig.push(wait || gone || off.indexOf(e) >= 0 ? 'h' : 's' + moved);
+      if (!apply) return;
+      e.classList.remove('kh-timed-in'); e.classList.toggle('kh-wait', wait); e.classList.toggle('kh-gone', gone);
+      if (moved) e.style.transform = motionState(e, segs, moved);
+    });
+    return sig.join(' ');
+  }
+  function layoutPrint() {
+    // the page is the slide: the deck's own size, not the 1920 × 1080 of the style sheet
+    var css = el('style');
+    css.textContent = '@page{size:' + W + 'px ' + H + 'px;margin:0}body.kh-print .kh-deck{width:' + W + 'px}' +
+      'body.kh-print .kh-slide{width:' + W + 'px;height:' + H + 'px}';
+    document.head.appendChild(css);
+    document.body.classList.add('kh-print');
+    slides.forEach(function (slide) { slide.classList.add('kh-current'); });
+    assertWraps();
+    slides.forEach(function (slide) {
+      var stages = [], last = null, after = slide.nextSibling;
+      for (var s = 0, n = maxStep(slide); s <= n; s++) {
+        stageTimes(slide, s).forEach(function (t) {
+          var sig = stage(slide, s, t, false);
+          if (sig !== last) stages.push([s, t]);
+          last = sig;
+        });
+      }
+      var shown = Array.prototype.map.call(slide.querySelectorAll('video'), function (v) {
+        return v.parentNode.classList.contains('kh-video') ? { v: v, all: [v], since: 0, state: 0 } : null;
+      });
+      stages.slice(1).forEach(function (st) {
+        var page = slide.cloneNode(true);
+        stage(page, st[0], st[1], true);
+        Array.prototype.forEach.call(page.querySelectorAll('video,audio'), function (v) { v.muted = true; });
+        Array.prototype.forEach.call(page.querySelectorAll('video'), function (v, i) { restWhenLoaded(v); if (shown[i]) shown[i].all.push(v); });
+        slide.parentNode.insertBefore(page, after);
+        copies.push([page, slide]);
+      });
+      stage(slide, 0, 0, true);
+      shown.forEach(function (m) { if (m) movies.push(m); });
+    });
+    window.addEventListener('beforeprint', copyCanvases);
+    var t0 = Date.now(), timer = setInterval(function () { if (!stills() || Date.now() - t0 > 20000) clearInterval(timer); }, 50);
+  }
+  /* A movie placed with the editor prints as a still of its rest frame: one picture, shared by all the
+     pages of its slide, so that a PDF holds the frame once and not once per page. The movie stays on its
+     slide, hidden. A movie whose frame cannot be read (it comes from another site, or the deck was
+     opened as a file://) prints itself on every page instead. */
+  var movies = []; // { v: a slide's movie, all: it and its copies, since: when it was first seen at rest, state: 0 waiting, 1 being drawn, 2 done }
+  function viable(v) { return !v.error && !!(v.getAttribute('src') || v.querySelector('source')); }
+  function atRest(v) { return !!v.__khRested && !v.seeking && v.readyState >= 2; }
+  function still(m) {
+    var c = el('canvas');
+    m.state = 1;
+    try {
+      c.width = m.v.videoWidth; c.height = m.v.videoHeight;
+      c.getContext('2d').drawImage(m.v, 0, 0);
+      c.toBlob(function (blob) {
+        m.state = 2;
+        if (!blob) return;
+        var url = URL.createObjectURL(blob);
+        m.all.forEach(function (v) {
+          if (!v.parentNode) return;
+          var img = el('img', 'kh-still');
+          img.alt = ''; img.src = url;
+          v.parentNode.insertBefore(img, v);
+          if (v === m.v) { v.style.display = 'none'; return; }
+          v.removeAttribute('src'); v.innerHTML = ''; v.load(); v.remove(); // a copy: let go of the file
+        });
+      }, 'image/png');
+    } catch (e) { m.state = 2; }
+  }
+  function stills() { // makes the stills that can be made; true while one is yet to come
+    var more = false;
+    movies.forEach(function (m) {
+      if (m.state === 2 || !viable(m.v)) return;
+      more = true;
+      if (m.state) return;
+      if (!atRest(m.v)) { m.since = 0; return; }
+      if (!m.v.videoWidth) { m.state = 2; return; } // sound only
+      if (!m.since) m.since = Date.now();
+      else if (Date.now() - m.since >= 60) still(m); // the frame it came to rest on, not one on the way there
+    });
+    return more;
+  }
+  /* A copy of a slide does not get what a script has drawn on the slide's canvases: draw it over. */
+  function copyCanvases() {
+    copies.forEach(function (c) {
+      var from = c[1].querySelectorAll('canvas');
+      Array.prototype.forEach.call(c[0].querySelectorAll('canvas'), function (to, i) {
+        try {
+          if (to.width !== from[i].width) to.width = from[i].width;
+          if (to.height !== from[i].height) to.height = from[i].height;
+          var g = to.getContext('2d');
+          g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.drawImage(from[i], 0, 0); g.restore();
+        } catch (e) {}
+      });
+    });
+  }
+  /* For printing with nobody watching (the desktop app's Export to PDF): resolves when the pages are
+     ready, that is fonts and pictures loaded and every movie a still, or on its rest frame. Whatever
+     has not got there after `ms` (10 s) is printed as it is. */
+  function printReady(ms) {
+    var t0 = Date.now();
+    function busy() {
+      return stills() || Array.prototype.some.call(document.images, function (i) { return !i.complete; }) ||
+        Array.prototype.some.call(deck.querySelectorAll('video'), function (v) { return v.style.display !== 'none' && viable(v) && !atRest(v); });
+    }
+    function wait() {
+      if (busy() && Date.now() - t0 < (ms || 10000)) return new Promise(function (r) { setTimeout(r, 50); }).then(wait);
+      copyCanvases();
+    }
+    return Promise.resolve(document.fonts && document.fonts.ready).then(wait);
   }
 
   // ---- imported section decks: keep their wrapper's show/hide classes in sync ----
@@ -684,7 +835,8 @@
   function gotoTyped() {
     if (digitBuffer) { var n = parseInt(digitBuffer, 10); digitBuffer = ''; if (n >= 1) { if (mode === 'presenter') sendNav('goto', n - 1); else show(n - 1, 0, 0); } }
   }
-  if (mode !== 'preview') document.addEventListener('keydown', function (e) {
+  var paged = mode === 'preview' || mode === 'print'; // a fixed layout: no keys, no going to another slide
+  if (!paged) document.addEventListener('keydown', function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -732,21 +884,17 @@
       cursorTimer = setTimeout(function () { document.body.style.cursor = 'none'; }, 3000);
     });
   }
-  if (mode !== 'preview') window.addEventListener('hashchange', function () { var n = slideFromHash(); if (n !== cur) show(n, 0, 0); });
+  if (!paged) window.addEventListener('hashchange', function () { var n = slideFromHash(); if (n !== cur) show(n, 0, 0); });
   window.addEventListener('resize', layout);
 
   // ---- init -----------------------------------------------------------------
   window.khPlayer = { next: next, prev: prev, show: show, slides: slides, overview: toggleOverview, presenter: openPresenter,
                       attachPresenter: function (w) { presenterWin = w; notifyPresenter(); },
-                      current: function () { return { index: cur, step: step, slide: slides[cur] }; }, mode: mode };
+                      current: function () { return { index: cur, step: step, slide: slides[cur] }; }, mode: mode,
+                      printReady: printReady };
   function init() {
     if (mode === 'print') {
-      document.body.classList.add('kh-print');
-      allSlides.forEach(function (s) {
-        s.classList.add('kh-current'); applyBuilds(s, 9999, false);
-        Array.prototype.forEach.call(s.querySelectorAll('.kh-el[data-until]'), function (e) { e.classList.add('kh-gone'); });
-      });
-      assertWraps();
+      layoutPrint();
     } else {
       if (mode === 'presenter') {
         setupPresenter();

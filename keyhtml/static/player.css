@@ -86,13 +86,13 @@ body.kh-presenter{overflow:hidden;background:#161618;color:#e8e8ea}
 #kh-pres .kh-pres-bar .kh-pres-spacer{flex:1}
 #kh-pres .kh-pres-end{color:#8a8a8e}
 .kh-pres-deck{position:absolute;left:0;top:0;transform-origin:0 0}
-/* print / PDF export: one slide per page, all builds shown */
+/* print / PDF export: one page per build stage of each slide. The player makes the pages (a slide and
+   its copies) and gives them the deck's size; the sizes here are the default. */
 body.kh-print{overflow:visible;background:#fff}
 body.kh-print .kh-deck{position:static;transform:none!important;width:1920px;height:auto}
 body.kh-print .kh-slide{display:block;position:relative;width:1920px;height:1080px;break-after:page;page-break-after:always}
 body.kh-print .kh-slide:last-of-type{break-after:auto;page-break-after:auto}
-body.kh-print .kh-el.kh-hidden,body.kh-print .kh-el .kh-hidden{visibility:visible}
-body.kh-print .kh-el.kh-gone{visibility:hidden}
 body.kh-print #kh-num{display:none}
+.kh-video img.kh-still{width:100%;height:100%;display:block;object-fit:contain;background:#000} /* a movie's frame, in place of the movie */
 @page{size:1920px 1080px;margin:0}
 @media print{html,body{background:#fff}}

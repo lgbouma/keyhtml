@@ -306,7 +306,7 @@ KH.ui = (function () {
       h('div', { class: 'hint' }, 'Save changes to the deck file as you work.'),
       h('div', { class: 'set-row' }, check('Live preview of scripted HTML blocks', KH.preview.enabled, function (v) { KH.preview.setEnabled(v); })),
       h('div', { class: 'hint' }, 'Show blocks drawn by the deck\u2019s custom JavaScript as they will look when presenting.'),
-      h('div', { class: 'hint set-note' }, 'These settings belong to this browser. They are not saved in the deck.'));
+      h('div', { class: 'hint set-note' }, KH.desktop ? 'These settings belong to the app. They are not saved in the deck.' : 'These settings belong to this browser. They are not saved in the deck.'));
     U.modal({ title: 'Settings', body: body, width: '440px' });
   };
 
@@ -319,7 +319,7 @@ KH.ui = (function () {
       ['⌥-drag', 'Duplicate while dragging; hold ⌥ to disable snapping'], ['⌘] / ⌘[', 'Bring forward / send backward (⇧ to front / back)'], ['⌘L', 'Lock / unlock'],
       ['⌘G / ⇧⌘G', 'Group / ungroup (double-click a group to select an object inside; Esc steps out)'],
       ['⌘K or ⏎', 'Crop the selected image (also double-click it); drag to pan, handles set the window'],
-      ['⌘B ⌘I ⌘U', 'Bold, italic, underline'], ['⌘K', 'Link the selected text (⌘-click a link in the editor to open it)'], ['⌥⌘0', 'Reset text color to the deck default'], ['⇧⌘N', 'New slide'], ['⌘= / ⌘- / ⌘0', 'Zoom in / out / fit'], ['$…$', 'Inline LaTeX in any text box; $$…$$ for display math'],
+      ['⌘B ⌘I ⌘U', 'Bold, italic, underline'], ['⌘K', 'Link the selected text (⌘-click a link in the editor to open it)'], ['⌥⌘0', 'Reset text color to the deck default'], ['⇧⌘N', 'New slide'], ['⌘= / ⌘- / ⌘0', 'Zoom in / out / fit'], ['Pinch', 'Zoom the slide in or out at the pointer (also ⌘-scroll)'], ['$…$', 'Inline LaTeX in any text box; $$…$$ for display math'],
       ['Right-click', 'Context menu on objects, slides and the navigator'],
     ];
     var body = h('div', { style: { fontSize: '12.5px', lineHeight: '1.6', columns: '2', columnGap: '28px' } });

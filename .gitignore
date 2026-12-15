@@ -6,3 +6,5 @@ __pycache__/
 build/
 dist/
 .DS_Store
+# the desktop app keeps its icon and entitlements in desktop/build
+!desktop/build/

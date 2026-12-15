@@ -27,6 +27,8 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-browser", action="store_true", help="do not open a browser window")
+    ap.add_argument("--token", default=os.environ.get("KEYHTML_TOKEN"), help=argparse.SUPPRESS)  # desktop app: required on every request
+    ap.add_argument("--exit-with-parent", action="store_true", help=argparse.SUPPRESS)  # desktop app: stop when stdin closes
     ap.add_argument("--version", action="version", version="keyhtml " + __version__)
     args = ap.parse_args(argv)
 
@@ -42,7 +44,7 @@ def main(argv=None):
     else:
         root = os.path.abspath(args.root or os.getcwd())
 
-    srv, app = make_server(root, args.host, args.port)
+    srv, app = make_server(root, args.host, args.port, token=args.token)
     host, port = srv.server_address[:2]
     url = "http://%s:%d/edit" % (host, port)
     if file_rel:
@@ -52,7 +54,14 @@ def main(argv=None):
     print("  editor: %s" % url)
     backend = app.info()["pdf_backend"]
     print("  pdf:    %s" % (backend or "NO CONVERTER FOUND - run: pip install pymupdf"))
-    print("Press Ctrl-C to stop.")
+    print("Press Ctrl-C to stop.", flush=True)
+    if args.exit_with_parent:  # the app that started this server holds our stdin: when it goes, so do we
+        def watch():
+            try:
+                sys.stdin.buffer.read()
+            finally:
+                os._exit(0)
+        threading.Thread(target=watch, daemon=True).start()
     if not args.no_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

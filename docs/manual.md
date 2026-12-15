@@ -27,7 +27,7 @@ autosave, and the live preview of scripted blocks. They are stored in the browse
 
 Shortcuts (also under `File ▸ Keyboard Shortcuts`, `⌘/`): `⌘S` save · `⌘Z/⇧⌘Z` undo/redo · `⌘D` duplicate
 · `⌘C ⌘X ⌘V` · `⌫` delete · arrows nudge (`⇧` ×10) · `⌘] ⌘[` reorder · `⌘L` lock · `⌘G/⇧⌘G` group/ungroup ·
-`⌘K` crop image · `⇧⌘N` new slide · `⌘= ⌘- ⌘0` zoom · `⌥-drag` duplicate · `⇧-drag` constrain ·
+`⌘K` crop image · `⇧⌘N` new slide · `⌘= ⌘- ⌘0` zoom (or pinch on a trackpad, `⌘`-scroll with a mouse) · `⌥-drag` duplicate · `⇧-drag` constrain ·
 `Esc` stop editing / step out of a group · `⌘⏎` finish editing. After a click in the slide navigator,
 `⌘C ⌘X ⌘V` copy, cut and paste whole slides (pasted after the selected slide; also between decks).
 
@@ -172,8 +172,13 @@ the browser refuses sound before the first key or click.
 Open the `.html`. Keys: `→ ↓ space PgDn` next · `← ↑ PgUp` previous · `Home/End` · digits + `⏎` jump ·
 `f` fullscreen · `o` overview · `Esc` back to the editor at the current slide when the deck was opened
 from it (Play, Rehearse), else the overview · `b` black · `n` presenter window (current, next, notes, timer) ·
-`?` help. `talk.html#7` opens slide 7. `talk.html?print` lays out one slide per page for the browser's
-Print → Save as PDF. Movies with *Autoplay* start when their slide (or build step) appears.
+`?` help. `talk.html#7` opens slide 7. Movies with *Autoplay* start when their slide (or build step) appears.
+
+`talk.html?print` (`File ▸ Print / Save as PDF…`) lays the deck out for the browser's Print → Save as PDF,
+each page the size of a slide. A slide makes one page per build: with two reveals it makes three pages,
+the slide as it arrives and then one page per click. A timed change and a finished move are pages of
+their own; a click that only starts a movie is not. A movie prints as a still of its poster frame.
+Slides that are skipped when presenting are printed too.
 
 **Rehearse** (toolbar, or `File ▸ Rehearse from Start`) shows the slides and the presenter view (notes,
 next slide, timer) in two ordinary windows instead of going fullscreen, for example to share only the
@@ -183,6 +188,68 @@ slide. Closing the slides window closes the presenter window. The browser counts
 pop-up: until pop-ups are allowed for the editor's address (the icon in the address bar of the slides
 window), it opens on the first key or click in the slides window. Without the editor,
 `talk.html?rehearse` does the same.
+
+## Desktop app
+
+keyhtml also comes as a macOS app: the same editor and the same server, in windows of their own, with
+nothing to install besides the app (it carries its own Python, PyMuPDF and Pillow). Decks are the same
+`.html` files; the browser version and the app can be used on the same deck in turn.
+
+What differs from the browser version:
+
+- **Files.** `File ▸ New…`, `Open…` and `Open Recent`, with the system's panels: decks can be anywhere
+  on the disk. Each deck has its own window. Drag an `.html` file onto the Dock icon, or use
+  `Open With ▸ keyhtml` in the Finder. Closing a window saves the deck (or asks, with autosave off).
+- **Menu bar.** The File menu and the insert, arrange and play commands are in the menu bar, with the
+  shortcuts of the editor.
+- **Play** opens the slides fullscreen in a window of the app, with no browser permission to grant.
+  With a second display the slides go to the external display and the presenter view to the built-in
+  one. `Esc` returns to the editor at the slide that was showing. **Rehearse** works as in the browser.
+- **Export to PDF…** writes that print layout as a PDF: one page per build of each slide, at the
+  slide's size.
+- **Import PowerPoint…** runs `keyhtml import` (see below) from a file panel, with the PDF export if
+  there is one. Transcoding movies still needs `ffmpeg` on the PATH.
+- `File ▸ Open in Browser` shows the deck in the default browser, as the audience of a shared file would
+  see it.
+
+The app's server listens on `127.0.0.1` only and answers only the app: each request carries a token
+made at launch. The editor's settings are kept by the app, apart from those of the browser version.
+
+### Building the app
+
+Needs Node ≥ 22 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd desktop
+npm install
+npm start -- ../examples/demo.html   # run from the sources, with the python3 on the PATH (or KEYHTML_PYTHON)
+npm test                             # smoke test: the real app, windows hidden
+npm run dist                         # dist/keyhtml-<version>-arm64.dmg (npm run pack: only dist/mac-arm64/keyhtml.app)
+```
+
+`npm start` uses the editor in `keyhtml/static` directly, so editing works as for the browser version:
+change a file, then `View ▸ Reload`. The packaged app holds a copy, made by `npm run dist`.
+
+### Releasing the desktop app
+
+Without a Developer ID certificate the build is signed ad hoc: it runs on the Mac that built it, and on
+another Mac only after `System Settings ▸ Privacy & Security ▸ Open Anyway`. For a download that opens
+without that step the app must be signed and notarized, which needs the Apple Developer Program:
+
+1. In Xcode (`Settings ▸ Accounts ▸ Manage Certificates`) or at developer.apple.com, create a
+   **Developer ID Application** certificate. With it in the keychain, `npm run dist` signs the app.
+2. At App Store Connect (`Users and Access ▸ Integrations ▸ Team Keys`) create an API key with the
+   Developer role and download `AuthKey_<id>.p8`. With `APPLE_API_KEY` (the path of that file),
+   `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` set, `npm run dist` also notarizes and staples.
+3. For releases built by GitHub (`.github/workflows/desktop.yml`), export the certificate from Keychain
+   Access as a `.p12` and add the repository secrets `MAC_CERTIFICATE_P12` (`base64 -i cert.p12`),
+   `MAC_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8` (the contents of the `.p8`), `APPLE_API_KEY_ID` and
+   `APPLE_API_ISSUER`. Pushing a tag `v<version>` then builds, tests, signs and notarizes the app and
+   attaches the `.dmg` to a draft release.
+
+The version is `__version__` in `keyhtml/__init__.py`; `desktop/package.json` must say the same (the
+build checks). The app includes PyMuPDF, which is under the AGPL: the notice shipped in the app
+(`THIRD-PARTY.txt`) points to its source and to this repository.
 
 ## Importing Keynote and PowerPoint decks
 
@@ -294,6 +361,10 @@ keyhtml/static/         editor (editor.html, editor.css, js/*; js/preview.js is 
                         scripted HTML blocks) and the runtime embedded in decks
                         (deck.css, player.css, player.js); vendor/mathjax and
                         vendor/highlight (highlight.js 11.11.1, BSD-3-Clause; editor only)
+                        js/desktop.js: what the editor does differently inside the desktop app
+desktop/                the desktop app, an Electron shell: main.js (starts the server, windows, menu bar,
+                        play), preload.js (bridge to js/desktop.js), scripts/ (bundled Python, build, icon),
+                        test/ (npm test)
 examples/               a sample deck and the legacy-navigation shim
 tests/                  python unit tests for the server (python -m unittest discover tests)
 ```

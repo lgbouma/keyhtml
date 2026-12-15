@@ -305,3 +305,11 @@ body.notes-resizing{cursor:row-resize;user-select:none}
 #kh-show{position:fixed;inset:0;z-index:1000;background:#000}
 #kh-show iframe{width:100%;height:100%;border:0;display:block}
 #kh-show .kh-show-start{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 28px;font-size:18px;border:0;border-radius:10px;background:#fff;color:#111;cursor:pointer;box-shadow:0 6px 30px rgba(0,0,0,.5)}
+
+/* ---- desktop app (js/desktop.js): the toolbar is the window's title bar; the File menu is in the menu bar */
+.kh-desktop #tb-file,.kh-desktop #tb-file + .tb-sep{display:none}
+.kh-desktop #toolbar{-webkit-app-region:drag}
+.kh-desktop #toolbar button,.kh-desktop #toolbar select,.kh-desktop #toolbar .tb-tabs{-webkit-app-region:no-drag}
+.kh-desktop.kh-darwin:not(.kh-fullscreen) #toolbar{padding-left:84px}
+#tb-title{max-width:200px;margin-right:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-weight:600;color:var(--ui-text)}
+.modal-foot:empty{display:none}
