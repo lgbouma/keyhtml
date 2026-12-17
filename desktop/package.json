@@ -32,6 +32,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "remote.js",
       "package.json"
     ],
     "extraResources": [

@@ -29,7 +29,8 @@ function launch(args) {
   return electron.launch({
     executablePath: process.env.KEYHTML_DESKTOP_APP || undefined, // a packaged app: …/keyhtml.app/Contents/MacOS/keyhtml
     args: (process.env.KEYHTML_DESKTOP_APP ? [] : [DESKTOP]).concat(args),
-    env: Object.assign({}, process.env, { KEYHTML_DESKTOP_HIDDEN: '1', KEYHTML_DESKTOP_PORT: String(PORT), KEYHTML_DESKTOP_USERDATA: path.join(tmp, 'userdata') }),
+    env: Object.assign({}, process.env, { KEYHTML_DESKTOP_HIDDEN: '1', KEYHTML_DESKTOP_PORT: String(PORT), KEYHTML_DESKTOP_USERDATA: path.join(tmp, 'userdata'),
+      KEYHTML_DESKTOP_RSH: path.join(tmp, 'rsh.sh'), KEYHTML_DESKTOP_SSH_POLL: '700' }),
   });
 }
 const editorWindows = () => app.windows().filter((w) => new URL(w.url()).pathname === '/edit');
@@ -45,6 +46,8 @@ before(async () => {
   deck = path.join(tmp, 'demo.html');
   fs.copyFileSync(path.join(EXAMPLES, 'demo.html'), deck);
   fs.cpSync(path.join(EXAMPLES, 'demo_assets'), path.join(tmp, 'demo_assets'), { recursive: true });
+  // "Open through SSH" without a second machine: a remote shell that runs the command right here
+  fs.writeFileSync(path.join(tmp, 'rsh.sh'), '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do case "$1" in -l|-p|-o) shift;; esac; shift; done\nshift\nexec sh -c "$*"\n', { mode: 0o755 });
   app = await launch([deck]);
   page = await app.firstWindow();
   await page.waitForSelector('#canvas .kh-deck .kh-slide');
@@ -150,4 +153,42 @@ test('without a deck the app shows the welcome window with recent decks', async 
   await page.waitForSelector('#canvas .kh-deck .kh-slide');
   assert.strictEqual(app.windows().length, 1);
   assert.strictEqual(await page.evaluate("KH.model.file.replace(/^.*\\//, '')"), 'second.html');
+});
+
+test('Open through SSH edits a deck on another machine through a mirror', async () => {
+  const far = path.join(tmp, 'far'), farDeck = path.join(far, 'talk.html');
+  fs.mkdirSync(far);
+  fs.copyFileSync(path.join(EXAMPLES, 'demo.html'), farDeck);
+  fs.cpSync(path.join(EXAMPLES, 'demo_assets'), path.join(far, 'talk_assets'), { recursive: true });
+  const mirror = path.join(tmp, 'userdata', 'ssh', 'me@far', farDeck);
+  const [win] = await Promise.all([app.waitForEvent('window'), page.evaluate((spec) => { window.khDesktop.invoke('openSsh', spec); }, 'me@far:' + farDeck)]);
+  await win.waitForSelector('#canvas .kh-deck .kh-slide');
+  assert.ok(fs.existsSync(mirror));
+  assert.deepStrictEqual(fs.readdirSync(path.join(path.dirname(mirror), 'talk_assets')).sort(), fs.readdirSync(path.join(far, 'talk_assets')).sort());
+  assert.strictEqual(await win.evaluate('KH.desktop.pretty(KH.model.file)'), 'me@far:' + farDeck);
+  await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'talk.html — me@far')), 'the title');
+  // a save here reaches the other machine
+  await win.evaluate("KH.toolbar.insertShape('star')");
+  await sleep(200);
+  await win.evaluate("KH.canvas.clearSelection(); KH.io.save()");
+  await until(() => fs.readFileSync(farDeck, 'utf8').includes('kh-shape-star'), 'the save over there');
+  // an edit made over there reaches the editor, which merges it with what it has
+  const n = await win.evaluate('KH.model.slides().length');
+  await sleep(1100);
+  const html = fs.readFileSync(farDeck, 'utf8'), at = html.lastIndexOf('<section');
+  assert.ok(at > 0);
+  fs.writeFileSync(farDeck, html.slice(0, at) + '<section class="kh-slide" data-kh-id="s-from-afar"></section>\n' + html.slice(at));
+  await until(() => fs.readFileSync(mirror, 'utf8').includes('s-from-afar'), 'the fetch');
+  await until(async () => (await win.evaluate('KH.model.slides().length')) === n + 1, 'the merge');
+  assert.ok(!fs.readdirSync(path.dirname(mirror)).some((f) => f.includes('conflict')));
+  // closing the window sends what is still to send
+  await win.evaluate("KH.toolbar.insertShape('diamond')");
+  await sleep(200);
+  await win.evaluate("KH.canvas.clearSelection()");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle().startsWith('talk.html')).close());
+  await until(() => editorWindows().length === 1, 'the window to close');
+  const end = fs.readFileSync(farDeck, 'utf8');
+  assert.ok(end.includes('kh-shape-diamond') && end.includes('s-from-afar'));
+  // the mirror is among the recent decks, and opens through ssh again
+  assert.ok((await page.evaluate("khDesktop.invoke('recents')")).includes(mirror));
 });

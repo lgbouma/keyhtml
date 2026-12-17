@@ -13,8 +13,12 @@ KH.desktop = (function () {
   D.invoke = function (name, arg) { return B.invoke(name, arg); };
   D.abs = function (file) { return file ? '/' + file.replace(/^\/+/, '') : ''; };
   D.rel = function (path) { return String(path || '').replace(/^\/+/, ''); };
-  D.pretty = function (file) { // /Users/me/talks/a.html -> ~/talks/a.html
+  D.pretty = function (file) { // /Users/me/talks/a.html -> ~/talks/a.html; the mirror of a remote deck -> user@host:/talks/a.html
     var p = D.abs(file);
+    if (B.sshRoot && p.indexOf(B.sshRoot + '/') === 0) {
+      var m = /^([^\/]+)\/(~\/)?(.*)$/.exec(p.slice(B.sshRoot.length + 1));
+      if (m) return m[1] + ':' + (m[2] || '/') + m[3];
+    }
     return D.home && p.indexOf(D.home + '/') === 0 ? '~' + p.slice(D.home.length) : p;
   };
   function base(file) { return (file || '').replace(/^.*\//, ''); }
@@ -40,6 +44,7 @@ KH.desktop = (function () {
       h('div', { style: { display: 'flex', gap: '8px', marginBottom: '14px' } },
         h('button', { class: 'mbtn primary', onclick: function () { D.invoke('new'); } }, 'New Presentation…'),
         h('button', { class: 'mbtn', onclick: function () { D.invoke('open'); } }, 'Open…'),
+        h('button', { class: 'mbtn', onclick: function () { commands.openSsh(); } }, 'Open through SSH…'),
         h('button', { class: 'mbtn', onclick: function () { D.invoke('importPptx'); } }, 'Import PowerPoint…')),
       h('div', { style: { fontWeight: '600', marginBottom: '4px' } }, 'Recent'), list,
       h('div', { class: 'hint' }, 'A presentation is a plain .html file with its pictures and movies in a folder beside it. Other .html slide decks are imported: each <section> becomes a slide.'));
@@ -98,6 +103,16 @@ KH.desktop = (function () {
     tab: function (name) { KH.inspector.setTab(name); },
     play: function (fromStart) { IO.play(!!fromStart); },
     rehearse: function (fromStart) { IO.rehearse(!!fromStart); },
+    // a deck on another machine: the app mirrors it here and keeps the two in step (desktop/remote.js)
+    openSsh: function () {
+      var last = ''; try { last = localStorage.getItem('kh-ssh-last') || ''; } catch (e) {}
+      U.prompt('Open through SSH', 'The deck on the other machine, as user@host:/path/to/deck.html. Uses your ssh keys and ~/.ssh/config; the deck is edited there, with a working copy on this Mac.', last).then(function (v) {
+        v = (v || '').trim(); if (!v) return;
+        try { localStorage.setItem('kh-ssh-last', v); } catch (e) {}
+        D.invoke('openSsh', v);
+      });
+    },
+    notice: function (o) { KH.toast(o.text, o.kind, o.ms); },
     settings: function () { U.settings(); },
     shortcuts: function () { U.shortcuts(); },
     fullscreen: function (on) { document.documentElement.classList.toggle('kh-fullscreen', !!on); },
@@ -110,13 +125,14 @@ KH.desktop = (function () {
       });
     },
   };
-  var needsDeck = /^(?!settings|shortcuts|fullscreen)/;
+  var needsDeck = /^(?!settings|shortcuts|fullscreen|openSsh|notice)/;
   B.onCommand(function (name, arg) {
     var fn = commands[name];
     if (!fn) return;
     if (name === 'fullscreen') return fn(arg);
     if (IO.showing && IO.showing()) return;
-    if (U.modalOpen() && name !== 'saveAndClose') return; // a dialog is up: as with the keyboard, it has the floor
+    if (name === 'notice') return fn(arg);
+    if (U.modalOpen() && name !== 'saveAndClose' && !(name === 'openSsh' && !M.file)) return; // a dialog is up: as with the keyboard, it has the floor
     if (!M.file && needsDeck.test(name)) return;
     try { fn(arg); } catch (e) { console.error('menu command ' + name, e); }
   });

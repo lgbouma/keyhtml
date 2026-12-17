@@ -200,6 +200,19 @@ What differs from the browser version:
 - **Files.** `File ▸ New…`, `Open…` and `Open Recent`, with the system's panels: decks can be anywhere
   on the disk. Each deck has its own window. Drag an `.html` file onto the Dock icon, or use
   `Open With ▸ keyhtml` in the Finder. Closing a window saves the deck (or asks, with autosave off).
+- **Open through SSH…** (File menu, and the welcome window) edits a deck that lives on another machine:
+  give it as `user@host:/path/to/deck.html` (a path without the leading `/`, or with `~/`, is relative
+  to the home directory there). The app keeps a working copy on this Mac, under its own
+  `Application Support/keyhtml/ssh/` folder, and keeps the two in step with `rsync` over `ssh`: every
+  save is sent within a couple of seconds, with new pictures and movies, and again when the window
+  closes; every half minute the app looks for changes made over there (a script, an AI assistant) and
+  the editor merges them as it does any outside change. If both sides changed between two looks, the
+  remote version wins and this Mac's is kept beside the working copy as `deck.conflict-<time>.html`.
+  With the connection down, editing goes on in the working copy and is sent when it is back, or the
+  next time the deck is opened through SSH. Such decks are listed among the recent ones as
+  `user@host:/path`. It needs `rsync` on both machines and an `ssh` login that asks nothing (keys, the
+  agent, `~/.ssh/config`: a password prompt cannot be answered). Nothing is ever deleted on the other
+  machine; `.bak` files stay on this Mac.
 - **Menu bar.** The File menu and the insert, arrange and play commands are in the menu bar, with the
   shortcuts of the editor.
 - **Play** opens the slides fullscreen in a window of the app, with no browser permission to grant.
@@ -363,7 +376,8 @@ keyhtml/static/         editor (editor.html, editor.css, js/*; js/preview.js is 
                         vendor/highlight (highlight.js 11.11.1, BSD-3-Clause; editor only)
                         js/desktop.js: what the editor does differently inside the desktop app
 desktop/                the desktop app, an Electron shell: main.js (starts the server, windows, menu bar,
-                        play), preload.js (bridge to js/desktop.js), scripts/ (bundled Python, build, icon),
+                        play), remote.js (decks through ssh), preload.js (bridge to js/desktop.js),
+                        scripts/ (bundled Python, build, icon),
                         test/ (npm test)
 examples/               a sample deck and the legacy-navigation shim
 tests/                  python unit tests for the server (python -m unittest discover tests)

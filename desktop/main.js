@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const remote = require('./remote');
 
 const isMac = process.platform === 'darwin';
 const HIDDEN = !!process.env.KEYHTML_DESKTOP_HIDDEN; // tests: no window is shown
@@ -25,7 +26,8 @@ let origin = '';
 let backend = null;
 let quitting = false;
 let pendingFiles = []; // decks asked for before the app was ready
-const editors = new Map(); // webContents id -> { win, file, dirty, autosave, closing }
+const editors = new Map(); // webContents id -> { win, file, dirty, autosave, closing, remote }
+const sshRoot = () => path.join(app.getPath('userData'), 'ssh'); // mirrors of the decks opened through ssh (remote.js)
 const shows = new Map(); // webContents id of a playing window -> { role: 'slides' | 'notes', play, editorId }
 let nextShow = null; // what the next 'keyhtml-play' window is: { editorId, dual, audience, presenter }
 
@@ -125,7 +127,7 @@ function createEditor(file) {
     if (b.x >= d.x && b.y >= d.y && b.x + b.width <= d.x + d.width && b.y + b.height <= d.y + d.height) Object.assign(opts, b);
   }
   const win = new BrowserWindow(opts);
-  const ed = { win, file: file || '', dirty: false, autosave: true, closing: false };
+  const ed = { win, file: file || '', dirty: false, autosave: true, closing: false, remote: null };
   const id = win.webContents.id;
   editors.set(id, ed);
   lastEditor = ed;
@@ -137,7 +139,7 @@ function createEditor(file) {
   win.webContents.on('did-finish-load', () => { if (win.isFullScreen()) send('fullscreen', true, ed); });
   win.on('close', (e) => {
     if (!win.isFullScreen() && !win.isMinimized()) { config.bounds = win.getBounds(); saveConfig(); }
-    if (ed.closing || !ed.dirty) return;
+    if (ed.closing || !ed.dirty) return flushRemote(ed, e);
     e.preventDefault(); // unsaved changes: save first (autosave), or ask
     const wasQuitting = quitting; quitting = false;
     const go = () => { if (wasQuitting) quitting = true; send('saveAndClose', null, ed); };
@@ -152,6 +154,7 @@ function createEditor(file) {
   });
   win.on('closed', () => {
     editors.delete(id);
+    if (ed.remote) ed.remote.stop();
     if (lastEditor === ed) lastEditor = Array.from(editors.values()).pop() || null;
     for (const [sid, sh] of shows) if (sh.editorId === id) { const w = windowOf(sid); if (w) w.destroy(); }
   });
@@ -163,21 +166,90 @@ function windowOf(contentsId) {
 }
 /* Open a deck: in the window that already shows it, else in the given window if that one is still
    empty (the welcome window), else in a new window. */
-function openDeck(file, into) {
+function openDeck(file, into, synced) {
   file = path.resolve(file);
   if (!isDeck(file)) { dialog.showErrorBox('keyhtml', path.basename(file) + ' is not an .html file.'); return null; }
+  const r = synced ? null : remote.specOf(sshRoot(), file); // the mirror of a remote deck (a recent one): fetch it first
+  if (r) { openRemote(remote.label(r), into); return null; }
   for (const ed of editors.values()) {
     if (ed.file === file) { if (ed.win.isMinimized()) ed.win.restore(); if (!HIDDEN) ed.win.focus(); return ed; }
   }
   if (!into || into.file) into = Array.from(editors.values()).find((ed) => !ed.file) || null;
   if (!into) return createEditor(file);
   into.file = file; into.dirty = false;
-  into.win.setRepresentedFilename(file); into.win.setTitle(path.basename(file));
+  into.win.setRepresentedFilename(file); into.win.setTitle(titleOf(into));
   addRecent(file);
   into.win.loadURL(editorUrl(file));
   if (!HIDDEN) into.win.focus();
   return into;
 }
+function titleOf(ed) {
+  if (!ed.file) return 'keyhtml';
+  return path.basename(ed.file) + (ed.remote ? ' — ' + ed.remote.r.target : '');
+}
+
+// ---------------------------------------------------------------- decks on another machine (remote.js)
+const box = (ed, o) => (parentFor(ed) ? dialog.showMessageBox(ed.win, o) : dialog.showMessageBox(o));
+async function openRemote(spec, into) {
+  let r;
+  try { r = remote.parse(spec); } catch (e) { dialog.showErrorBox('Open through SSH', e.message); return null; }
+  const local = remote.localPath(sshRoot(), r);
+  for (const ed of editors.values()) if (ed.file === local) return openDeck(local, into, true);
+  const s = new remote.Session(r, local);
+  const busy = parentFor(into);
+  if (busy) { busy.setProgressBar(2); send('notice', { text: 'Opening ' + s.label + '…', ms: 4000 }, into); }
+  try {
+    try { await s.sync(); } catch (e) {
+      if (e.code !== 'missing') throw e;
+      const q = await box(into, { type: 'question', message: path.basename(local) + ' does not exist on ' + r.target + '. Create it?',
+        detail: s.label, buttons: ['Create', 'Cancel'], defaultId: 0, cancelId: 1 });
+      if (q.response !== 0) return null;
+      s.allowCreate = true;
+      fs.rmSync(local, { force: true }); // a leftover mirror of a deck that is gone
+    }
+  } catch (e) {
+    dialog.showErrorBox('Open through SSH', e.message);
+    return null;
+  } finally {
+    if (busy && !busy.isDestroyed()) busy.setProgressBar(-1);
+  }
+  const ed = openDeck(local, into, true);
+  if (!ed) return null;
+  if (ed.remote) { ed.remote.stop(); }
+  ed.remote = s;
+  ed.win.setTitle(titleOf(ed));
+  s.start((kind, detail) => {
+    if (ed.win.isDestroyed()) return;
+    if (kind === 'error') send('notice', { text: 'Not saved on ' + r.target + ' (kept on this Mac, will retry): ' + detail.split('\n').pop(), kind: 'error', ms: 9000 }, ed);
+    else if (kind === 'ok') send('notice', { text: 'Saved on ' + r.target + ' again', kind: 'ok', ms: 4000 }, ed);
+    else if (kind === 'conflict') {
+      box(ed, { type: 'warning', message: 'The deck changed on ' + r.target + ' and on this Mac at the same time.',
+        detail: 'The version from ' + r.target + ' is now open. The version of this Mac was kept as\n' + detail });
+    }
+  });
+  return ed;
+}
+/* A window on a remote deck is closing (its deck is saved in the mirror): send what is not there yet. */
+function flushRemote(ed, e) {
+  const s = ed.remote;
+  if (!s || s.flushed) return;
+  e.preventDefault();
+  const wasQuitting = quitting; quitting = false;
+  ed.win.setProgressBar(2);
+  const close = () => { s.flushed = true; if (!ed.win.isDestroyed()) ed.win.close(); if (wasQuitting) app.quit(); };
+  s.sync().then(close, (err) => {
+    if (ed.win.isDestroyed()) return;
+    ed.win.setProgressBar(-1);
+    dialog.showMessageBox(ed.win, { type: 'warning', message: 'The deck could not be saved on ' + s.r.target + '.',
+      detail: err.message + '\n\nYour changes are kept on this Mac and are sent the next time you open the deck through SSH.',
+      buttons: ['Close Anyway', 'Cancel'], defaultId: 0, cancelId: 1 }).then((q) => { if (q.response === 0) close(); });
+  });
+}
+function cmdOpenSsh() {
+  const ed = focusedEditor();
+  if (ed) send('openSsh', null, ed); else if (origin) createEditor(''); // the welcome window has the button
+}
+
 function openFiles(files) {
   files = files.filter((f) => isDeck(f));
   if (!app.isReady() || !origin) { pendingFiles = pendingFiles.concat(files); return; }
@@ -378,6 +450,7 @@ function buildMenu() {
     { label: 'File', submenu: [
       { label: 'New…', accelerator: 'CmdOrCtrl+N', click: () => cmdNew() },
       { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => cmdOpen() },
+      { label: 'Open through SSH…', click: () => cmdOpenSsh() },
       ...(isMac ? [{ label: 'Open Recent', role: 'recentDocuments', submenu: [{ label: 'Clear Menu', role: 'clearRecentDocuments' }] }] : []),
       sep,
       { label: 'Close', role: 'close' },
@@ -468,14 +541,17 @@ function senderEditor(e) {
   if (!ed || e.senderFrame !== e.sender.mainFrame || !ours(e.senderFrame.url)) return null;
   return ed;
 }
-ipcMain.on('kh:boot', (e) => { e.returnValue = senderEditor(e) ? { home: os.homedir(), version: app.getVersion() } : null; });
+ipcMain.on('kh:boot', (e) => { e.returnValue = senderEditor(e) ? { home: os.homedir(), version: app.getVersion(), sshRoot: sshRoot() } : null; });
 ipcMain.on('kh:send', (e, name, arg) => {
   const ed = senderEditor(e);
   if (!ed || name !== 'state' || !arg) return;
   const file = arg.file ? path.resolve(String(arg.file)) : '';
-  if (file && file !== ed.file) { ed.file = file; ed.win.setRepresentedFilename(file); addRecent(file); }
+  if (file && file !== ed.file) {
+    if (ed.remote) { ed.remote.sync().catch(() => {}); ed.remote.stop(); ed.remote = null; } // saved as another file: no longer the remote deck
+    ed.file = file; ed.win.setRepresentedFilename(file); addRecent(file);
+  }
   ed.dirty = !!arg.dirty; ed.autosave = !!arg.autosave;
-  ed.win.setTitle(file ? path.basename(file) : 'keyhtml');
+  ed.win.setTitle(titleOf(ed));
   ed.win.setDocumentEdited(ed.dirty);
 });
 ipcMain.handle('kh:invoke', async (e, name, arg) => {
@@ -486,6 +562,7 @@ ipcMain.handle('kh:invoke', async (e, name, arg) => {
     case 'new': return cmdNew(ed);
     case 'importPptx': return cmdImportPptx(ed);
     case 'openPath': return void openDeck(String(arg), ed);
+    case 'openSsh': return void (await openRemote(String(arg), ed));
     case 'recents': return recents();
     case 'saveAsPanel': return saveAsPanel(ed, arg ? String(arg) : '');
     case 'beginShow': return beginShow(ed);

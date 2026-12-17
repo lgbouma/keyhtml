@@ -10,6 +10,7 @@ if (process.isMainFrame && location.pathname === '/edit') {
     platform: process.platform,
     home: boot.home || '',
     version: boot.version || '',
+    sshRoot: boot.sshRoot || '',
     invoke: (name, arg) => ipcRenderer.invoke('kh:invoke', name, arg),
     send: (name, arg) => ipcRenderer.send('kh:send', name, arg),
     onCommand: (fn) => { listeners.push(fn); },
