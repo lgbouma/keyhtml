@@ -11,6 +11,7 @@ if (process.isMainFrame && location.pathname === '/edit') {
     home: boot.home || '',
     version: boot.version || '',
     sshRoot: boot.sshRoot || '',
+    mas: !!boot.mas, // the Mac App Store build, in the App Sandbox: no ssh, no files by path
     invoke: (name, arg) => ipcRenderer.invoke('kh:invoke', name, arg),
     send: (name, arg) => ipcRenderer.send('kh:send', name, arg),
     onCommand: (fn) => { listeners.push(fn); },

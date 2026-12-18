@@ -1,6 +1,11 @@
 /* keyhtml editor — bootstrap */
 (function () {
   var M = KH.model;
+  // The phone layout (js/mobile.js) sizes the columns and the notes itself: the widths and the height kept
+  // here are left alone while it is on, and put back by KH.restoreLayout when it goes.
+  var compact = function () { return !!(KH.mobile && KH.mobile.compact); };
+  var restorers = [];
+  KH.restoreLayout = function () { restorers.forEach(function (f) { f(); }); };
   function initNotes() {
     // Rich-text notes: bold, italic and relative sizes (em) so the presenter window can scale them.
     var box = KH.$('#kh-notes-edit'), pane = KH.$('#notes-pane');
@@ -91,7 +96,11 @@
     var maxH = function () { return Math.max(MIN_H, KH.$('#stage').clientHeight - KH.$('#notes-head').offsetHeight - 120); };
     var setH = function (px) { box.style.height = Math.round(Math.min(maxH(), Math.max(MIN_H, px))) + 'px'; };
     var refit = function () { if (KH.canvas.fitMode) KH.canvas.fit(); };
-    try { var hs = parseFloat(localStorage.getItem('keyhtml.notesHeight')); if (hs > 0) setH(hs); } catch (e) {}
+    var restoreH = function () {
+      var hs = 0; try { hs = parseFloat(localStorage.getItem('keyhtml.notesHeight')); } catch (e) {}
+      if (hs > 0) setH(hs); else box.style.height = '';
+    };
+    restoreH(); restorers.push(restoreH);
     var storeH = function () { try { localStorage.setItem('keyhtml.notesHeight', String(box.offsetHeight)); } catch (e) {} };
     grip.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) return;
@@ -108,7 +117,7 @@
       grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
     });
     grip.addEventListener('dblclick', function () { setH(DEFAULT_H); storeH(); refit(); });
-    window.addEventListener('resize', function () { if (box.offsetHeight > maxH()) { setH(maxH()); refit(); } });
+    window.addEventListener('resize', function () { if (!compact() && box.offsetHeight > maxH()) { setH(maxH()); refit(); } });
     var collapsed = false;
     try { collapsed = localStorage.getItem('keyhtml.notes') === '0'; } catch (e) {}
     pane.classList.toggle('collapsed', collapsed);
@@ -133,8 +142,13 @@
     };
     var set = function (c, px) { c.el.style.width = Math.round(Math.min(limit(c), Math.max(c.min, px))) + 'px'; };
     var store = function (c) { try { localStorage.setItem(c.key, String(c.el.offsetWidth)); } catch (e) {} };
+    var restoreW = function (c) {
+      var w = 0; try { w = parseFloat(localStorage.getItem(c.key)); } catch (e) {}
+      if (w > 0) set(c, w); else c.el.style.width = '';
+    };
+    restorers.push(function () { cols.forEach(restoreW); relayout(); });
     cols.forEach(function (c) {
-      try { var w = parseFloat(localStorage.getItem(c.key)); if (w > 0) set(c, w); } catch (e) {}
+      restoreW(c);
       c.grip.addEventListener('pointerdown', function (e) {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -153,6 +167,7 @@
     });
     // a smaller window: give the slide its room back
     window.addEventListener('resize', function () {
+      if (compact()) return;
       var changed = false;
       cols.forEach(function (c) { if (c.el.offsetWidth > limit(c)) { set(c, limit(c)); changed = true; } });
       if (changed) relayout();
@@ -162,6 +177,7 @@
   function boot() {
     KH.ui.init(); KH.canvas.init(); KH.preview.init(); KH.nav.init(); KH.inspector.init(); KH.toolbar.init(); KH.io.init(); KH.sync.init();
     if (KH.desktop) KH.desktop.init();
+    if (KH.mobile) KH.mobile.init();
     initNotes();
     initColumns();
     KH.io.loadAssets().then(function () {
@@ -170,7 +186,7 @@
       KH.info = info;
       var sb = KH.$('#sb-right');
       sb.textContent = 'keyhtml ' + info.version + (KH.desktop ? '' : ' · root ' + info.root) + ' · PDF: ' + (info.pdf_backend || 'none (pip install pymupdf)');
-      if (!info.pdf_backend) KH.toast('No PDF converter found. Run: pip install pymupdf', 'error', 8000);
+      if (!info.pdf_backend && !(KH.mobile && KH.mobile.app)) KH.toast('No PDF converter found. Run: pip install pymupdf', 'error', 8000);
       var params = new URLSearchParams(location.search);
       var file = params.get('file');
       if (file) return KH.io.openFile(file).catch(function () { KH.ui.openDialog({ cancelable: false }); });

@@ -6,15 +6,18 @@ KH.text = (function () {
   T.body = function (el) { return M.type(el) === 'html' ? el : KH.$(':scope > .kh-body', el); };
   T.canEdit = function (el) { var t = M.type(el); return t === 'text' || t === 'shape' || t === 'html'; };
 
-  function placeCaretAt(x, y) {
+  /* false when the point gives no place inside `body` (WebKit can answer with a layer drawn over the text):
+     a caret outside the text box would take the typing nowhere. */
+  function placeCaretAt(x, y, body) {
     var range = null;
     if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
     else if (document.caretPositionFromPoint) {
       var p = document.caretPositionFromPoint(x, y);
       if (p) { range = document.createRange(); range.setStart(p.offsetNode, p.offset); range.collapse(true); }
     }
-    if (range) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(range); return true; }
-    return false;
+    if (!range || (body && !body.contains(range.startContainer))) return false;
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(range);
+    return true;
   }
   function caretToEnd(body) {
     var r = document.createRange(); r.selectNodeContents(body); r.collapse(false);
@@ -38,7 +41,7 @@ KH.text = (function () {
     body.focus();
     var placed = false;
     if (el.hasAttribute('data-placeholder')) { selectAllIn(body); placed = true; }
-    else if (ev && ev.clientX != null) placed = placeCaretAt(ev.clientX, ev.clientY);
+    else if (ev && ev.clientX != null) placed = placeCaretAt(ev.clientX, ev.clientY, body);
     if (!placed) caretToEnd(body);
     KH.canvas.renderSelection();
     KH.emit('edit-start', el);

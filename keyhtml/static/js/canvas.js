@@ -1,7 +1,7 @@
 /* keyhtml editor — canvas: zoom, selection, move/resize/rotate with alignment guides,
    marquee selection, groups, image cropping, keyboard shortcuts, clipboard, and drag-and-drop. */
 KH.canvas = (function () {
-  var C = { zoom: 1, fitMode: true, sel: [], guides: [], clipboard: null, clipboardText: null, crop: null };
+  var C = { zoom: 1, fitMode: true, fitMargin: 40, sel: [], guides: [], clipboard: null, clipboardText: null, crop: null };
   var M = KH.model, h = KH.h;
   var wrap, sizer, canvas, overlay, cropBar;
   var drag = null;
@@ -68,10 +68,11 @@ KH.canvas = (function () {
     C.renderSelection();
     KH.emit('zoom', z);
   };
-  C.fit = function () {
-    var z = Math.min((wrap.clientWidth - 40) / M.W, (wrap.clientHeight - 40) / M.H);
-    C.setZoom(Math.max(0.05, z), true);
+  // The zoom at which the whole slide shows, with C.fitMargin pixels around it (less on a phone: js/mobile.js).
+  C.fitZoom = function () {
+    return Math.max(0.05, Math.min((wrap.clientWidth - C.fitMargin) / M.W, (wrap.clientHeight - C.fitMargin) / M.H));
   };
+  C.fit = function () { C.setZoom(C.fitZoom(), true); };
   C.zoomStep = function (dir) {
     var z = C.zoom, next = z;
     if (dir > 0) next = ZOOMS.filter(function (v) { return v > z + 1e-6; })[0] || z;

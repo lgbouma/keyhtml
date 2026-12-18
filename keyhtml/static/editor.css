@@ -313,3 +313,231 @@ body.notes-resizing{cursor:row-resize;user-select:none}
 .kh-desktop.kh-darwin:not(.kh-fullscreen) #toolbar{padding-left:84px}
 #tb-title{max-width:200px;margin-right:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-weight:600;color:var(--ui-text)}
 .modal-foot:empty{display:none}
+
+/* ==================================================================================================
+   Fingers and phones (js/mobile.js). Nothing below applies to a browser with a mouse in a window of
+   ordinary size: every rule hangs on a class that mobile.js puts on <html>.
+     kh-touch    there is a touch screen (input only, nothing to see)
+     kh-coarse   the finger is the main pointer: phones and tablets
+     kh-compact  a phone-sized window: icon toolbar, narrow slide list, inspector and notes in one panel
+   ================================================================================================== */
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px)}
+#mb-panel,#mb-panel-btn,.mb-pill{display:none}
+
+/* ---- touch input: the slide's touches are handled in mobile.js, the slide list scrolls, the page never zooms */
+html.kh-touch body{touch-action:pan-x pan-y}
+html.kh-touch #canvas-wrap{touch-action:none}
+html.kh-touch #nav-list{touch-action:pan-y;overscroll-behavior:contain}
+html.kh-touch .col-grip,html.kh-touch #notes-grip{touch-action:none}
+html.kh-touch #canvas img,html.kh-touch #canvas a{-webkit-user-drag:none}
+.nav-item.mb-lift .nav-frame{transform:scale(1.05);box-shadow:0 6px 18px rgba(0,0,0,.35);transition:transform .12s}
+
+/* ---- the finger as the main pointer. No callout and no selection of the chrome on a long press; text
+   that is being typed keeps both. */
+html.kh-coarse body{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html.kh-coarse input,html.kh-coarse textarea,html.kh-coarse select,html.kh-coarse [contenteditable="true"]{-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
+html.kh-coarse .tb-btn:hover:not(:active):not(.active){background:transparent} /* a tap leaves :hover behind */
+html.kh-coarse #overlay{--hs:11px}
+html.kh-coarse #nav-list:focus{outline:none}
+html.kh-coarse .col-grip::before{left:-11px;width:22px}
+html.kh-coarse #notes-grip{top:-11px;height:22px}
+html.kh-coarse #notes-grip::after{top:9px}
+html.kh-coarse .menu-item{padding:9px 16px 9px 14px;font-size:14px}
+html.kh-coarse .menu-sep{margin:5px 10px}
+/* The app fills the screen, under the status bar and the home indicator (viewport-fit=cover), and keeps
+   what matters out of them. With the keyboard up it ends where the keyboard begins: --mb-top and --mb-vh
+   follow the visual viewport. */
+html.kh-coarse #app{position:fixed;left:0;right:0;top:0;height:100%}
+html.kh-vv #app{top:var(--mb-top,0px);height:var(--mb-vh,100%)}
+html.kh-vv #modal-layer{top:var(--mb-top,0px);bottom:auto;height:var(--mb-vh,100%)}
+html.kh-kbd{--sab:0px}
+html.kh-coarse #toolbar{height:calc(58px + var(--sat));padding:var(--sat) calc(10px + var(--sar)) 0 calc(10px + var(--sal))}
+html.kh-coarse .progress{top:calc(58px + var(--sat))}
+html.kh-coarse #statusbar{height:calc(22px + var(--sab));padding:0 calc(10px + var(--sar)) var(--sab) calc(10px + var(--sal))}
+html.kh-coarse #toast-layer{bottom:calc(34px + var(--sab))}
+html.kh-vv #toast-layer{bottom:auto;top:calc(var(--mb-top,0px) + var(--mb-vh,100vh) - 34px - var(--sab));transform:translate(-50%,-100%)}
+/* two buttons over the slide: back to the whole slide after zooming in, and out of the text being typed */
+html.kh-coarse #stage,html.kh-compact #stage{position:relative}
+.mb-pill{position:absolute;z-index:21;right:10px;height:34px;padding:0 16px;border:0;border-radius:17px;background:rgba(30,30,32,.8);color:#fff;font-size:14px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+html.kh-coarse.kh-zoomed #mb-fit,html.kh-compact.kh-zoomed #mb-fit{display:block;bottom:10px}
+html.kh-coarse.kh-typing #mb-done,html.kh-compact.kh-typing #mb-done{display:block;top:10px;background:var(--ui-accent)}
+/* the way back to the app's list of decks */
+#mb-back{color:var(--ui-accent)}
+#mb-back .mb-chev{width:22px;height:22px;display:block}
+#mb-back .mb-chev svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#mb-back .mb-back-label{font-size:10.5px;white-space:nowrap}
+html.kh-app #tb-rehearse,html.kh-app #sb-right{display:none}
+/* A tablet's window is narrower than the regular toolbar was made for: it is tightened by steps. Below
+   1180px (kh-tight, set by mobile.js) the buttons lose their labels and Play moves beside Save. */
+@media (max-width:1240px){
+  html.kh-coarse:not(.kh-compact) #toolbar{padding-left:calc(6px + var(--sal));padding-right:calc(6px + var(--sar))}
+  html.kh-coarse:not(.kh-compact) .tb-sep{margin:0 3px}
+  html.kh-coarse:not(.kh-compact) .tb-status{min-width:0}
+  html.kh-coarse:not(.kh-compact) .tb-center{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+  html.kh-coarse:not(.kh-compact) .tb-center::-webkit-scrollbar{display:none}
+  html.kh-coarse:not(.kh-compact) .tb-center>*{flex:none}
+}
+html.kh-tight .tb-label,html.kh-tight #tb-rehearse,html.kh-tight #tb-html + .tb-sep{display:none}
+html.kh-tight .tb-btn{min-width:44px;height:44px}
+html.kh-tight .tb-right{padding-left:6px}
+html.kh-tight #mb-back{flex-direction:row;gap:0;padding:0 8px 0 2px}
+html.kh-tight #mb-back .mb-back-label{display:inline;font-size:14px}
+html.kh-tight .tb-status{flex:none;width:9px;height:9px;margin:0 2px 0 6px;border-radius:50%;overflow:hidden;font-size:0;background:var(--ui-warn)}
+html.kh-tight .tb-status:not([data-state]),html.kh-tight .tb-status[data-state="saved"]{visibility:hidden}
+html.kh-tight .tb-status[data-state="busy"]{background:var(--ui-accent);animation:mb-pulse 1s ease-in-out infinite}
+@media (max-width:900px){
+  html.kh-tight #toolbar{padding-left:calc(4px + var(--sal));padding-right:calc(4px + var(--sar))}
+  html.kh-tight #tb-zoom,html.kh-tight #tb-redo + .tb-sep,html.kh-tight #tb-file + .tb-sep{display:none}
+  html.kh-tight .tb-btn{min-width:40px}
+  html.kh-tight .tb-tab{padding:4px 6px}
+  html.kh-tight.kh-app #mb-back .mb-back-label{display:none}
+  html.kh-tight.kh-app #mb-back{padding:0}
+}
+@keyframes mb-pulse{50%{opacity:.3}}
+
+/* ---- compact: the toolbar is one row of icons. The tools scroll sideways when they do not fit; Play, Save
+   and (on its side) the panel's button stay put at the right. */
+html.kh-compact #toolbar{height:calc(46px + var(--sat));padding:var(--sat) calc(4px + var(--sar)) 0 calc(4px + var(--sal));justify-content:flex-start;align-items:center;gap:2px}
+html.kh-compact .tb-group{flex:none}
+html.kh-compact .tb-btn{flex:none;position:relative;min-width:40px;width:40px;height:40px;padding:0;border-radius:9px}
+html.kh-compact .tb-label,html.kh-compact #tb-zoom,html.kh-compact #tb-rehearse,html.kh-compact #tb-title,
+html.kh-compact #tb-html + .tb-sep,html.kh-compact .tb-right .tb-sep{display:none}
+html.kh-compact .tb-sep{flex:none;height:22px;margin:0 4px}
+html.kh-compact .progress{top:calc(46px + var(--sat))}
+#mb-tools{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:center;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+#mb-tools::-webkit-scrollbar{display:none}
+#mb-tools.more-r,.tb-center.more-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}
+#mb-tools.more-l,.tb-center.more-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px);mask-image:linear-gradient(90deg,transparent,#000 26px)}
+#mb-tools.more-l.more-r,.tb-center.more-l.more-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent)}
+html.kh-compact .tb-right{gap:2px;padding-left:2px}
+html.kh-compact #tb-play{color:var(--ui-accent)}
+html.kh-compact.kh-landscape #mb-panel-btn{display:flex}
+html.kh-compact #mb-back{flex-direction:row;gap:0;width:auto;padding:0 8px 0 2px}
+html.kh-compact #mb-back .mb-back-label{display:inline;font-size:15px}
+/* the save state is a dot on the Save button: none when saved, amber for unsaved changes, pulsing while busy */
+html.kh-compact #tb-status{position:absolute;right:5px;top:5px;width:9px;height:9px;min-width:0;margin:0;border-radius:50%;overflow:hidden;font-size:0;background:var(--ui-warn);box-shadow:0 0 0 2px var(--ui-tb2);pointer-events:none}
+html.kh-compact #tb-status:not([data-state]),html.kh-compact #tb-status[data-state="saved"]{display:none}
+html.kh-compact #tb-status[data-state="busy"]{background:var(--ui-accent);animation:mb-pulse 1s ease-in-out infinite}
+
+/* ---- compact: slide list, slide, and the panel below them (upright) or beside them (on its side) */
+html.kh-compact #main{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+html.kh-compact.kh-panel-open:not(.kh-landscape) #main{grid-template-rows:minmax(0,2fr) minmax(0,3fr)}
+html.kh-compact .col-grip,html.kh-compact #statusbar,html.kh-compact #notes-grip,html.kh-compact #notes-toggle{display:none}
+html.kh-compact #navigator{grid-column:1;grid-row:1;width:calc(80px + var(--sal))!important;padding-left:var(--sal)}
+html.kh-compact #stage{grid-column:2;grid-row:1}
+html.kh-compact #nav-list{padding:7px 6px 6px}
+html.kh-compact .nav-item{display:block;padding:3px 0}
+html.kh-compact .nav-item .nav-num{position:absolute;left:4px;top:7px;z-index:2;width:auto;min-width:13px;padding:0 3px;border-radius:7px;background:rgba(30,30,32,.66);color:#fff;font-size:9px;line-height:13px;text-align:center}
+html.kh-compact .nav-item.skipped .nav-num::after{margin-left:1px}
+html.kh-compact .nav-drop-indicator{left:6px}
+html.kh-compact #nav-footer{padding:6px}
+html.kh-compact #nav-add{height:34px;border-radius:8px;font-size:20px}
+html.kh-compact #mb-panel{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-width:0;min-height:0;padding-bottom:var(--sab);background:var(--ui-bg);border-top:1px solid var(--ui-border)}
+#mb-panel-head{flex:none;display:flex;align-items:center;gap:4px;height:46px;padding:0 4px 0 8px}
+html.kh-compact .tb-tabs{flex:1;min-width:0;height:34px;border-radius:9px}
+html.kh-compact .tb-tab{flex:1 1 0;min-width:0;padding:0 2px;border-radius:7px;font-size:13px;white-space:nowrap}
+#mb-panel-fold{flex:none;width:40px;height:40px;padding:0;border:0;border-radius:9px;background:transparent;color:var(--ui-text3);display:flex;align-items:center;justify-content:center}
+#mb-panel-fold svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+html.kh-compact:not(.kh-panel-open) #mb-panel-fold svg{transform:rotate(180deg)}
+#mb-panel-body{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--ui-border)}
+html.kh-compact:not(.kh-panel-open) #mb-panel-body{display:none}
+html.kh-compact #inspector{flex:1;min-height:0;width:auto!important;border-left:0}
+html.kh-compact.kh-notes-tab #inspector{display:none}
+html.kh-compact #notes-pane{display:none;flex:1;min-height:0;border-top:0;background:var(--ui-field)}
+html.kh-compact.kh-notes-tab #notes-pane{display:flex}
+html.kh-compact #notes-head{padding:6px 10px;background:var(--ui-bg);border-bottom:1px solid var(--ui-border);font-size:12px}
+html.kh-compact #notes-fmt{display:flex!important;margin:0 0 0 auto;gap:6px}
+html.kh-compact #notes-fmt button{min-width:40px;height:32px;border-color:var(--ui-border2);border-radius:7px;background:var(--ui-field);font-size:14px}
+html.kh-compact #kh-notes-edit{display:block!important;flex:1;min-height:0;height:auto!important;padding:10px 12px;font-size:16px}
+/* on its side: the panel is a column at the right, there only when asked for with the toolbar's button */
+html.kh-compact.kh-landscape #main{grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr)}
+html.kh-compact.kh-landscape #mb-panel{grid-column:3;grid-row:1;width:calc(clamp(264px,38vw,320px) + var(--sar));padding:0 var(--sar) var(--sab) 0;border-top:0;border-left:1px solid var(--ui-border)}
+html.kh-compact.kh-landscape:not(.kh-panel-open) #mb-panel,html.kh-compact.kh-landscape #mb-panel-fold{display:none}
+html.kh-compact.kh-landscape #mb-panel-head{padding-right:8px}
+html.kh-compact.kh-landscape #stage{padding-bottom:var(--sab)}
+html.kh-compact.kh-landscape:not(.kh-panel-open) #stage{padding-right:var(--sar)}
+html.kh-compact.kh-landscape:not(.kh-panel-open) .mb-pill{right:calc(10px + var(--sar))}
+html.kh-compact.kh-landscape.kh-zoomed #mb-fit{bottom:calc(10px + var(--sab))}
+html.kh-compact.kh-landscape #nav-footer{padding-bottom:calc(6px + var(--sab))}
+html.kh-compact.kh-landscape #layers{max-height:36%}
+html.kh-compact.kh-landscape .insp-row input[type=number]{width:62px;padding:0 6px}
+html.kh-compact.kh-landscape .insp-row input[type=number].wide{width:80px}
+
+/* ---- compact: the inspector's controls at a size for fingers; a field in focus must not make iOS zoom (16px) */
+html.kh-compact #inspector-body{padding-bottom:18px}
+html.kh-compact #layers{max-height:45%}
+html.kh-compact #layers h4{font-size:12px;padding:10px 14px 6px}
+html.kh-compact .layer-row{height:38px;padding:0 14px;font-size:14px}
+html.kh-compact .layer-row .layer-kind{width:52px;font-size:12px}
+html.kh-compact .insp-section{padding:10px 14px 12px}
+html.kh-compact .insp-section h4{margin-bottom:8px;font-size:12px}
+html.kh-compact .insp-row{gap:8px;margin:7px 0;min-height:36px}
+html.kh-compact .insp-row label{width:78px;font-size:13.5px}
+html.kh-compact .insp-row .ctl{flex-wrap:wrap;gap:6px}
+html.kh-compact .insp-row label.chk{flex:1 1 auto;width:auto}
+html.kh-compact .insp-row input[type=number],html.kh-compact .insp-row input[type=text],html.kh-compact .insp-row select{height:36px;border-radius:7px;padding:0 8px;font-size:16px}
+html.kh-compact .insp-row input[type=number]{width:76px}
+html.kh-compact .insp-row input[type=number].wide{width:94px}
+html.kh-compact .insp-row .unit{font-size:12px}
+html.kh-compact .insp-row textarea{min-height:90px;border-radius:7px;padding:8px;font-size:16px}
+html.kh-compact .insp-hint{font-size:12.5px;line-height:1.4}
+html.kh-compact .insp-error{font-size:13px}
+html.kh-compact .insp-empty{padding:26px 16px;font-size:14px}
+html.kh-compact .seg{border-radius:8px}
+html.kh-compact .seg button,html.kh-compact .seg.small button{height:36px;min-width:40px;padding:0 9px;font-size:14px}
+html.kh-compact .seg button svg{width:19px;height:19px}
+html.kh-compact .ibtn{height:36px;border-radius:7px;padding:0 13px;font-size:14px}
+html.kh-compact .ibtn.block{margin:5px 0}
+html.kh-compact .color-ctl{gap:5px}
+html.kh-compact .color-ctl .swatch,html.kh-compact .color-ctl input[type=color].native{width:48px;height:36px;border-radius:7px}
+html.kh-compact .color-ctl .none{width:32px;height:36px;border-radius:7px;font-size:16px}
+html.kh-compact .chk{gap:8px;min-height:36px;font-size:14px}
+html.kh-compact .chk input{width:20px;height:20px}
+html.kh-compact .stepper button{width:36px;height:36px;font-size:18px}
+html.kh-compact .stepper button:first-child{border-radius:7px 0 0 7px}
+html.kh-compact .stepper button:last-child{border-radius:0 7px 7px 0}
+html.kh-compact .stepper input{width:58px!important}
+html.kh-compact .align-grid{gap:5px}
+html.kh-compact .align-grid button{height:38px;border-radius:7px}
+html.kh-compact .align-grid button svg{width:19px;height:19px}
+
+/* ---- compact: menus, pickers, dialogs and messages stay inside the screen */
+html.kh-compact .popover{max-width:calc(100vw - 16px - var(--sal) - var(--sar));max-height:calc(var(--mb-vh,100vh) - 16px - var(--sat) - var(--sab));border-radius:12px;overscroll-behavior:contain}
+html.kh-compact .menu-item{padding:11px 18px 11px 16px;font-size:15px}
+html.kh-compact .menu-item .shortcut{display:none}
+html.kh-compact .layout-grid{zoom:.8}
+html.kh-compact .layout-item{font-size:13px}
+html.kh-compact .shape-grid{grid-template-columns:repeat(4,52px);gap:8px;padding:8px}
+html.kh-compact .shape-item{width:52px;height:52px;border-radius:8px}
+html.kh-compact .shape-item svg{width:32px;height:32px}
+html.kh-compact .swatch-pop{padding:6px}
+html.kh-compact .swatch-grid{grid-template-columns:repeat(5,36px);gap:8px;margin-bottom:10px}
+html.kh-compact .swatch-grid .sw{width:36px;height:36px;border-radius:7px}
+html.kh-compact #modal-layer{padding:calc(8px + var(--sat)) calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal))}
+html.kh-kbd #modal-layer{padding-top:8px}
+html.kh-compact .modal{min-width:min(100%,300px);max-width:100%;max-height:100%;border-radius:14px}
+html.kh-compact .modal-head{padding:11px 16px;font-size:15px}
+html.kh-compact .modal-body{padding:12px 16px;font-size:14px;-webkit-overflow-scrolling:touch}
+html.kh-compact .modal-foot{padding:9px 16px}
+html.kh-compact .modal textarea{min-height:96px;border-radius:8px;font-size:16px}
+html.kh-compact .modal input[type=text]{height:40px;border-radius:8px;padding:0 10px;font-size:16px}
+html.kh-compact .modal .hint{font-size:12.5px}
+html.kh-compact .modal .preview{min-height:52px;padding:10px;font-size:22px}
+html.kh-compact .modal .code-opts{flex-wrap:wrap;gap:8px 18px;font-size:14px}
+html.kh-compact .modal .code-opts select,html.kh-compact .modal .set-row select{height:36px;border-radius:7px;font-size:16px}
+html.kh-compact .modal .set-row .chk{font-size:15px}
+html.kh-compact .modal-body [style*="columns"]{columns:auto 250px!important;font-size:14px!important}
+html.kh-compact .mbtn{height:38px;border-radius:8px;padding:0 18px;font-size:15px}
+html.kh-compact .file-list{max-height:40vh}
+html.kh-compact .file-row{padding:11px 12px;font-size:15px}
+html.kh-compact.kh-landscape .modal-head{padding:8px 16px}
+html.kh-compact.kh-landscape .modal-foot{padding:6px 16px}
+html.kh-compact.kh-landscape .modal textarea{min-height:64px!important}
+/* messages hang over the top of the slide, beside the slide list and under the Done button: at the bottom they would lie
+   on a dialog's buttons, on the panel or under the keyboard */
+html.kh-compact #toast-layer{left:calc(92px + var(--sal));right:calc(12px + var(--sar));bottom:auto;top:calc(var(--mb-top,0px) + 98px + var(--sat));transform:none;align-items:stretch}
+html.kh-compact .toast{max-width:100%;border-radius:10px;font-size:14px}
+html.kh-compact #crop-bar{max-width:calc(100% - 12px);gap:6px;padding:6px 8px}
+html.kh-compact #crop-bar .help,html.kh-compact #crop-bar .lbl{display:none}
+html.kh-compact #crop-bar input[type=range]{flex:1 1 60px;width:90px;min-width:50px}
+html.kh-compact #crop-bar button{height:34px;border-radius:7px;font-size:14px}

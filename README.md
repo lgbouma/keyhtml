@@ -39,6 +39,11 @@ There is also a **macOS desktop app**: the same editor in its own windows, with 
 open and save panels and its own Python, so nothing else needs installing. Build it with
 `cd desktop && npm install && npm run dist` (see the [manual](docs/manual.md#desktop-app)).
 
+And an **iPhone and iPad app** (`mobile/`): it lists the decks of a folder in Dropbox, iCloud Drive or
+on the device, shows them with their presenter notes, and opens the same editor on them, saving in
+place. Both apps go to TestFlight with one script each: see the manual, under
+[iPhone and iPad app](docs/manual.md#iphone-and-ipad-app) and [TestFlight](docs/manual.md#testflight).
+
 To present, you do not need the server: open `talk.html` directly (double-click, or `open talk.html`).
 `File ▸ Export Standalone HTML` writes `talk_standalone.html` with every asset embedded as a data URI, for
 carrying a single file to another machine.

@@ -264,6 +264,117 @@ The version is `__version__` in `keyhtml/__init__.py`; `desktop/package.json` mu
 build checks). The app includes PyMuPDF, which is under the AGPL: the notice shipped in the app
 (`THIRD-PARTY.txt`) points to its source and to this repository.
 
+## iPhone and iPad app
+
+`mobile/` is keyhtml for the iPhone and the iPad: it lists the decks of the folders you give it, shows
+them, and opens the same editor on them. Decks stay the files they are, where they are: a deck in
+Dropbox that is corrected on the phone is the file the Mac sees a moment later.
+
+- **Folders.** `Add a Folder…` opens the Files panel: choose the folder that holds your talks, in
+  Dropbox, iCloud Drive or on the device. The app lists the `.html` decks in it and up to four levels
+  below, newest first, and remembers the folder. Dropbox shows in that panel once the Dropbox app is
+  installed and switched on under `Browse ▸ ⋯ ▸ Edit`. A deck that is still in the cloud is fetched when
+  it is opened, with the pictures of the slides as they are shown.
+- **On My iPhone ▸ keyhtml** is the app's own folder; the example deck is put there on first launch.
+  It shows in the Files app, so a folder of talks can also be copied into it there (and back out).
+- **A single file.** `Open a File…`, or `Open in keyhtml` from the share sheet of Files or Dropbox,
+  opens one deck without its folder. iOS then gives the app that file only: text and shapes show, the
+  pictures and movies in `<deck>_assets/` do not, and none can be added. A standalone export
+  (`File ▸ Export Standalone HTML`) holds everything and shows whole. This is the way to open a deck when a
+  storage provider does not offer whole folders in the Files panel.
+- **Showing.** Upright, the slide is at the top with the presenter notes below it; the arrows step
+  through builds and slides, and the counter opens the overview. On its side the slide fills the
+  screen: tap the right or left part, or swipe, and tap the top edge for the buttons. Screen mirroring
+  (AirPlay or a cable) shows what the phone shows; there is no separate presenter view.
+- **Editing.** `Edit` opens the editor on the deck, laid out for a narrow screen and for fingers (see
+  below). It saves as on a computer, and once more when the app goes to the background. `Decks` (top
+  left) saves and returns to the slide that was being edited; `Play` shows the deck from that slide.
+- **Sharing.** `⋯ ▸ Share` hands a standalone copy of the deck, pictures included, to the share sheet
+  (AirDrop, Mail, Messages).
+
+The editor on a phone (it is the same in a browser window narrower than 700 px, or on any touch screen):
+
+- One row of tools at the top, scrolling sideways; `Decks`, Play and Save stay in place. Upright, the
+  slide list is a narrow strip on the left and the Format, Animate, Document and Notes tabs are a panel
+  below the slide, which the chevron folds away. On its side, the slide has the screen and a button at
+  the right end of the tools brings the panel in from the right.
+- A tap selects; a drag with one finger moves or resizes; a double tap edits text (`Done` ends it); a
+  long press opens the menu of the object or the slide. Two fingers zoom and pan the slide; `Fit`, or a
+  double tap beside the slide, shows all of it again.
+- In the slide list a long press followed by a drag moves a slide. Layers cannot be dragged by finger
+  yet: use the order buttons under Arrange.
+- An iPad gets the regular layout, with the same touch gestures.
+
+What the app does not do: a PDF dropped on a slide becomes a picture of the page (about 2400 pixels
+across) instead of an SVG, and stays linked to the PDF, so opening the deck on a computer
+and choosing the page again makes it vector; there is no PDF export, no PowerPoint import and no SSH.
+Instead of a `.bak` beside the deck, the last eight saved versions of each deck are kept inside the app,
+so that nothing extra lands in Dropbox. If the same deck is changed on two devices before Dropbox has
+carried one change to the other, Dropbox keeps both as it does for any file (a "conflicted copy").
+
+The app is a WKWebView around the editor and the player in `keyhtml/static`, which are copied into the
+app when it is built. `mobile/Keyhtml/Server/Server.swift` answers the editor's `/api/*` and `/files/*`
+requests in place of `server.py`, on an address of its own (`khapp://local`) that never touches the
+network. Folders outside the app are reached through the security-scoped bookmarks iOS hands out for
+what was chosen in the Files panel, and read and written through file coordination, which is what makes
+a provider such as Dropbox fetch and send them.
+
+### Building the iPhone app
+
+Needs Xcode ≥ 16 and, to change the project, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+(`brew install xcodegen`): `mobile/project.yml` is the source of `mobile/Keyhtml.xcodeproj`, which is
+kept in git. After adding or removing a source file, run `xcodegen generate` in `mobile/`.
+
+```bash
+cd mobile
+open Keyhtml.xcodeproj               # then Run, on a simulator or on a phone
+xcodebuild test -project Keyhtml.xcodeproj -scheme Keyhtml \
+  -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO
+```
+
+The tests are `KeyhtmlTests` (the server in Swift, and the editor and player in a web view against
+it) and `KeyhtmlUITests` (the app itself: the example deck, a folder chosen in the Files panel, a deck
+edited by touch). The editor is the copy made at build time: after changing `keyhtml/static`, build
+again. With the phone on a cable, Safari's `Develop` menu inspects the app's pages in a debug build.
+
+## TestFlight
+
+Both apps go to TestFlight, the Mac app and the iPhone app as one app in App Store Connect (they share
+the identifier `io.github.lgbouma.keyhtml`), so TestFlight offers each device its own build.
+
+Once, before the first upload:
+
+1. Xcode is signed in to the Apple Developer account of the team (`Settings ▸ Accounts`). The team is
+   `DEVELOPMENT_TEAM` in `mobile/project.yml`; both scripts read it from there.
+2. At [App Store Connect](https://appstoreconnect.apple.com) `Apps ▸ + ▸ New App`: platforms **iOS** and
+   **macOS**, bundle ID `io.github.lgbouma.keyhtml`, any name and SKU. Without this record an upload
+   ends with "Error Downloading App Information".
+
+Then, for each build:
+
+```bash
+mobile/tools/testflight.sh             # iPhone and iPad: archive, sign, upload
+desktop/scripts/testflight.sh          # Mac: assemble the sandboxed app, sign, upload
+```
+
+The Mac build that goes to TestFlight is not the one `npm run dist` makes: TestFlight and the Mac App
+Store take only apps that run in the App Sandbox. `desktop/scripts/build-mas.sh` assembles that flavour
+from Electron's own "mas" build, with shell tools only (it needs uv, and no Node), and
+`desktop/scripts/testflight.sh` wraps it in an Xcode archive for Xcode to sign and send. What differs in
+it: the first time a presentation in a new folder is opened, the app asks for that folder (or one above
+it, such as the folder of all talks) and remembers it, because the sandbox gives an app only what was
+chosen in a panel, and a deck needs its `_assets` folder and its `.bak`; `Open through SSH…` and
+`Insert File from Path…` are not offered; `ffmpeg` cannot be run, so a PowerPoint import copies movies
+unchanged. It is for Apple silicon and macOS 13 or later. Its settings live in the app's container
+(`~/Library/Containers/io.github.lgbouma.keyhtml`), apart from those of the ordinary build.
+
+Either takes `--archive` to stop before the upload and leave the archive (its path is printed) for
+Xcode's Organizer. The version is `__version__` in `keyhtml/__init__.py`; the build number is the time
+(`YYYYMMDDHHMM`), so every upload is newer than the last. Signing is Xcode's automatic signing: the
+distribution certificates and profiles are made and kept by Apple, nothing is stored in this
+repository. A build shows in TestFlight some minutes after the upload, when Apple has processed it;
+testers outside the team need a first review by Apple.
+
 ## Importing Keynote and PowerPoint decks
 
 ```
@@ -375,10 +486,17 @@ keyhtml/static/         editor (editor.html, editor.css, js/*; js/preview.js is 
                         (deck.css, player.css, player.js); vendor/mathjax and
                         vendor/highlight (highlight.js 11.11.1, BSD-3-Clause; editor only)
                         js/desktop.js: what the editor does differently inside the desktop app
+                        js/mobile.js: touch input, the layout for narrow screens, and what the editor
+                        does differently inside the iPhone app
 desktop/                the desktop app, an Electron shell: main.js (starts the server, windows, menu bar,
                         play), remote.js (decks through ssh), preload.js (bridge to js/desktop.js),
-                        scripts/ (bundled Python, build, icon),
+                        scripts/ (bundled Python, build, icon; build-mas.sh and testflight.sh: the sandboxed
+                        build for TestFlight),
                         test/ (npm test)
+mobile/                 the iPhone and iPad app (Swift): project.yml (XcodeGen), Keyhtml/Server (server.py's
+                        API in Swift, and the address the web views load from), Keyhtml/Deck (the web views
+                        and the bridge to js/mobile.js), Keyhtml/App and Views (folders, the deck list, the
+                        player screen), tools/testflight.sh
 examples/               a sample deck and the legacy-navigation shim
 tests/                  python unit tests for the server (python -m unittest discover tests)
 ```

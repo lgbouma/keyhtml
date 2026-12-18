@@ -1,0 +1,113 @@
+# The iPhone and iPad app. `xcodegen generate` (in this folder) turns this file into Keyhtml.xcodeproj,
+# which is kept in git so that the app builds without XcodeGen. See docs/manual.md, "iPhone and iPad app".
+name: Keyhtml
+options:
+  bundleIdPrefix: io.github.lgbouma
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # tools/testflight.sh passes the version of keyhtml/__init__.py and a build number of its own.
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    # The Apple developer team that signs the app. desktop/scripts/testflight.sh reads it from here too.
+    DEVELOPMENT_TEAM: Z97X5SVJ4Q
+targets:
+  Keyhtml:
+    type: application
+    platform: iOS
+    sources:
+      - path: Keyhtml
+      # The editor itself: the same files the Python server and the desktop app serve, copied into the
+      # app as the folder "static". Server.swift answers the editor's requests in place of server.py.
+      - path: ../keyhtml/static
+        type: folder
+        buildPhase: resources
+      # The example deck, offered on first launch.
+      - path: ../examples
+        type: folder
+        buildPhase: resources
+    info:
+      path: Keyhtml/Info.plist
+      properties:
+        CFBundleDisplayName: keyhtml
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        # The app's own folder shows in the Files app ("On My iPhone ▸ keyhtml"), and decks in other
+        # folders (Dropbox, iCloud Drive) are opened where they are, not copied.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: HTML Presentation
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.html]
+        # Inserting a picture or movie offers the camera.
+        NSCameraUsageDescription: To take a picture or a movie for a slide.
+        NSMicrophoneUsageDescription: To record sound with a movie for a slide.
+    settings:
+      base:
+        # The desktop app's identifier, so that both are one app in App Store Connect and TestFlight
+        # offers each device its own build.
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lgbouma.keyhtml
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_IDENTITY: Apple Development
+  KeyhtmlTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: KeyhtmlTests
+    dependencies:
+      - target: Keyhtml
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lgbouma.keyhtml.tests
+  KeyhtmlUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: KeyhtmlUITests
+      # The example deck, which the tests put in a folder of the Files app.
+      - path: ../examples
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Keyhtml
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.lgbouma.keyhtml.uitests
+        TEST_TARGET_NAME: Keyhtml
+schemes:
+  Keyhtml:
+    build:
+      targets:
+        Keyhtml: all
+        KeyhtmlTests: [test]
+        KeyhtmlUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [KeyhtmlTests, KeyhtmlUITests]

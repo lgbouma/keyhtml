@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The Mac App Store build (scripts/build-mas.sh): the app itself. TEAM_ID.BUNDLE_ID is filled in
+       when the app is signed. -->
+  <key>com.apple.security.app-sandbox</key><true/>
+  <!-- Electron's processes find each other through Mach ports named after this group (ElectronTeamID in
+       Info.plist is the other half), and the single-instance lock lives in the group's folder -->
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>TEAM_ID.BUNDLE_ID</string>
+  </array>
+  <!-- the editor is a page served by the app's own Python server on 127.0.0.1 -->
+  <key>com.apple.security.network.client</key><true/>
+  <key>com.apple.security.network.server</key><true/>
+  <!-- decks and their folders are chosen in the system's panels; the folders are remembered -->
+  <key>com.apple.security.files.user-selected.read-write</key><true/>
+  <key>com.apple.security.files.bookmarks.app-scope</key><true/>
+</dict>
+</plist>

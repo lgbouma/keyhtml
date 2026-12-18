@@ -30,6 +30,74 @@ def free_port():
     return port
 
 
+IPHONE = ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) '
+          'Version/18.0 Mobile/15E148 Safari/604.1')
+
+# what the iOS app injects before the editor loads, as far as the editor can tell: it records every call,
+# a show ends on the fourth slide
+APP = '''window.khCalls = [];
+window.khMobile = {
+  platform: 'ios', version: '0.1.0', features: { pdf: false, standalone: false, share: true },
+  pretty: function (f) { return 'On My iPhone > ' + String(f || '').replace(/^.*\\//, ''); },
+  invoke: function (name, arg) {
+    window.khCalls.push(['invoke', name, arg === undefined ? null : arg]);
+    return new Promise(function (ok) { setTimeout(function () { ok(name === 'play' ? { slide: 3 } : null); }, 50); });
+  },
+  send: function (name, arg) { window.khCalls.push(['send', name, arg]); },
+  onCommand: function (fn) { window.khCommand = fn; }
+};'''
+
+
+class Finger:
+    """Touches sent through the DevTools protocol: the page gets the touch events a screen would give it."""
+    def __init__(self, page):
+        self.page = page
+        self.cdp = page.context.new_cdp_session(page)
+
+    def send(self, kind, *points):
+        self.cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [
+            {'x': x, 'y': y, 'id': i, 'radiusX': 10, 'radiusY': 10, 'force': 1} for i, (x, y) in enumerate(points)]})
+
+    def at(self, sel):
+        """The middle of an element, scrolled into view first."""
+        return self.page.evaluate("(s) => { var e = document.querySelector(s); e.scrollIntoView({block: 'nearest', inline: 'nearest'});"
+                                  "var r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }", sel)
+
+    def tap(self, x, y=None, hold=40):
+        if y is None:
+            x, y = self.at(x)
+        self.send('touchStart', (x, y))
+        self.page.wait_for_timeout(hold)
+        self.send('touchEnd')
+        self.page.wait_for_timeout(120)
+
+    def item(self, text):
+        """Tap the item of the open menu whose label starts with `text`."""
+        x, y = self.page.evaluate("(t) => { var e = Array.from(document.querySelectorAll('.popover .menu-item')).filter(function (m) {"
+                                  "return m.textContent.indexOf(t) === 0; })[0]; e.scrollIntoView({block: 'nearest'});"
+                                  "var r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }", text)
+        self.tap(x, y)
+
+    def slide(self, x, y, dx, dy, lift=True):
+        for i in range(9):
+            self.send('touchMove' if i else 'touchStart', (x + dx * i / 8, y + dy * i / 8))
+            self.page.wait_for_timeout(16)
+        if lift:
+            self.send('touchEnd')
+            self.page.wait_for_timeout(120)
+
+    def pinch(self, x, y, d0, d1):
+        """Two fingers on a level line around (x, y), from d0 apart to d1 apart."""
+        self.send('touchStart', (x - d0 / 2, y))
+        for i in range(9):
+            d = d0 + (d1 - d0) * i / 8
+            self.send('touchMove' if i else 'touchStart', (x - d / 2, y), (x + d / 2, y))
+            self.page.wait_for_timeout(16)
+        self.send('touchEnd', (x - d1 / 2, y))
+        self.send('touchEnd')
+        self.page.wait_for_timeout(120)
+
+
 @unittest.skipUnless(sync_playwright, 'playwright not installed')
 class UiSmokeTests(unittest.TestCase):
     @classmethod
@@ -59,6 +127,24 @@ class UiSmokeTests(unittest.TestCase):
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         return page, errors
+
+    def phone(self, name, w=390, h=844, app=False):
+        """The editor on a touch screen with a coarse pointer, on a copy of the demo deck that no other test has open
+        (two editors on one file would save over each other); `app` adds the stand-in for the iOS app."""
+        shutil.copy(os.path.join(EXAMPLES, 'demo.html'), os.path.join(self.root, name))
+        ctx = self.browser.new_context(viewport={'width': w, 'height': h}, has_touch=True, is_mobile=True,
+                                       device_scale_factor=2, user_agent=IPHONE)
+        self.addCleanup(ctx.close)
+        if app:
+            ctx.add_init_script(APP)
+        page = ctx.new_page()
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+        page.goto(self.base + '/edit?file=' + name)
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(500)
+        return page, errors, Finger(page)
 
     def test_editor_loads_deck(self):
         page, errors = self.page()
@@ -290,4 +376,244 @@ class UiSmokeTests(unittest.TestCase):
         page.keyboard.press('ArrowRight')
         page.wait_for_timeout(300)
         self.assertEqual(page.evaluate("location.hash"), '#2')
+        self.assertEqual(errors, [])
+
+    def test_compact_layout_on_phones_only(self):
+        # what the layout looks like to a test: the classes on <html>, whether the page and the slide fit the window,
+        # the toolbar's height, where the inspector lives
+        look = '''() => { var c = document.documentElement.classList, s = KH.$('#canvas').getBoundingClientRect(),
+          show = function (q) { var e = KH.$(q); return !!e && e.getClientRects().length > 0; };
+          return {compact: c.contains('kh-compact'), landscape: c.contains('kh-landscape'), touch: c.contains('kh-touch'),
+            fits: document.documentElement.scrollWidth <= innerWidth && s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight,
+            bar: KH.$('#toolbar').offsetHeight, home: KH.$('#inspector').parentNode.id, inspector: show('#inspector'),
+            status: show('#statusbar'), panel: show('#mb-panel'), slide: Math.round(s.width)}; }'''
+        page, errors, _ = self.phone('upright.html')
+        v = page.evaluate(look)
+        self.assertEqual([v['compact'], v['landscape'], v['touch'], v['fits']], [True, False, True, True], v)
+        self.assertEqual([v['home'], v['inspector'], v['status'], v['panel']], ['mb-panel-body', True, False, True], v)
+        self.assertLess(v['bar'], 60, v)                              # one row of tools
+        self.assertGreater(v['slide'], 250, v)                        # the slide gets most of the width
+        self.assertEqual(errors, [])
+        page, errors, finger = self.phone('sideways.html', 844, 390)
+        v = page.evaluate(look)
+        self.assertEqual([v['compact'], v['landscape'], v['fits']], [True, True, True], v)
+        self.assertEqual([v['inspector'], v['status']], [False, False], v)   # the panel is one tap away
+        finger.tap('#mb-panel-btn')
+        v = page.evaluate(look)
+        self.assertEqual([v['inspector'], v['fits']], [True, True], v)
+        finger.tap('#mb-panel-btn')
+        self.assertFalse(page.evaluate(look)['inspector'])
+        self.assertEqual(errors, [])
+        # a tablet keeps the regular layout and gets the touch input
+        page, errors, _ = self.phone('tablet.html', 820, 1180)
+        v = page.evaluate(look)
+        self.assertEqual([v['compact'], v['touch'], v['home'], v['inspector'], v['status'], v['panel']],
+                         [False, True, 'main', True, True, False], v)
+        self.assertEqual(errors, [])
+        # a desktop window is as it was, also after it has been narrow for a while
+        page, errors = self.page()
+        shutil.copy(os.path.join(EXAMPLES, 'demo.html'), os.path.join(self.root, 'window.html'))
+        page.goto(self.base + '/edit?file=window.html')
+        page.wait_for_selector('#canvas .kh-deck .kh-slide')
+        page.wait_for_timeout(400)
+        boxes = '''() => ['#toolbar', '#navigator', '#stage', '#canvas', '#notes-pane', '#inspector', '#statusbar'].map(function (q) {
+          var r = KH.$(q).getBoundingClientRect(); return [q, r.left, r.top, r.width, r.height].join(' '); })'''
+        v, wide = page.evaluate(look), page.evaluate(boxes)
+        self.assertEqual([v['compact'], v['touch'], v['home'], v['status'], v['panel']], [False, False, 'main', True, False], v)
+        page.set_viewport_size({'width': 600, 'height': 900})
+        page.wait_for_timeout(300)
+        v = page.evaluate(look)
+        self.assertEqual([v['compact'], v['touch'], v['fits']], [True, False, True], v)
+        page.set_viewport_size({'width': 1400, 'height': 900})
+        page.wait_for_timeout(300)
+        self.assertFalse(page.evaluate(look)['compact'])
+        self.assertEqual(page.evaluate(boxes), wide)
+        self.assertEqual(errors, [])
+
+    def test_touch_selects_moves_and_edits(self):
+        page, errors, finger = self.phone('fingers.html')
+        ev = page.evaluate
+        title = '#canvas .kh-slide.kh-current > .kh-el'
+        where = "(()=>{var g=KH.model.geom(KH.$('%s')); return [g.x, g.y, g.w, g.h]})()" % title
+        x, y = finger.at(title)
+        g0, zoom = ev(where), ev("KH.canvas.zoom")
+        finger.tap(x, y)                                              # a tap selects and moves nothing
+        self.assertEqual(ev("KH.canvas.sel.length"), 1)
+        self.assertEqual(ev(where), g0)
+        finger.slide(x, y, 40, 30)                                    # one finger drags, as the mouse does
+        g1 = ev(where)
+        self.assertAlmostEqual((g1[0] - g0[0]) * zoom, 40, delta=12)  # (the guides may snap it by a few pixels)
+        self.assertAlmostEqual((g1[1] - g0[1]) * zoom, 30, delta=12)
+        self.assertEqual(g1[2:], g0[2:])
+        ev("KH.model.history.undo()")
+        self.assertEqual(ev(where), g0)
+        # a second finger turns the drag into a pinch: the object goes back and nothing is left to undo
+        steps = ev("KH.model.history.index")
+        finger.slide(x, y, 40, 30, lift=False)
+        self.assertNotEqual(ev(where), g0)
+        finger.send('touchStart', (x + 40, y + 30), (x + 140, y + 30))
+        finger.send('touchMove', (x + 30, y + 30), (x + 150, y + 30))
+        finger.send('touchEnd', (x + 30, y + 30))
+        finger.send('touchEnd')
+        page.wait_for_timeout(100)
+        self.assertEqual(ev(where), g0)
+        self.assertEqual(ev("KH.model.history.index"), steps)
+        ev("KH.canvas.fit()")
+        # a double tap edits the text; typing goes into it; Done ends it
+        x, y = finger.at(title)
+        finger.tap(x, y)
+        finger.tap(x, y)
+        self.assertTrue(ev("!!KH.text.editing"))
+        self.assertTrue(ev("document.activeElement.isContentEditable"))
+        page.keyboard.type('Zq7')
+        self.assertIn('Zq7', ev("KH.$('%s').textContent" % title))
+        finger.tap('#mb-done')
+        self.assertFalse(ev("!!KH.text.editing"))
+        self.assertIn('Zq7', ev("KH.$('%s').textContent" % title))
+        # a long press opens the object's menu
+        x, y = finger.at(title)
+        finger.tap(x, y, hold=650)
+        self.assertGreater(ev("document.querySelectorAll('.popover .menu-item').length"), 3)
+        finger.tap(x, 60)                                             # a touch outside closes it
+        self.assertEqual(ev("document.querySelectorAll('.popover').length"), 0)
+        self.assertEqual(errors, [])
+
+    def test_touch_pinch_zooms(self):
+        page, errors, finger = self.phone('spread.html')
+        ev = page.evaluate
+        x, y = finger.at('#canvas-wrap')
+        z0, steps = ev("KH.canvas.zoom"), ev("KH.model.history.index")
+        finger.pinch(x, y, 80, 240)
+        z1 = ev("KH.canvas.zoom")
+        self.assertGreater(z1, z0 * 2)
+        self.assertLess(z1, z0 * 3.2)
+        self.assertFalse(ev("KH.canvas.fitMode"))
+        self.assertTrue(ev("KH.$('#mb-fit').getClientRects().length > 0"))   # the way back for one finger
+        # two fingers moving together scroll the enlarged slide
+        wrap = "[KH.$('#canvas-wrap').scrollLeft, KH.$('#canvas-wrap').scrollTop]"
+        s0 = ev(wrap)
+        finger.send('touchStart', (x - 60, y))
+        for i in range(7):
+            finger.send('touchMove' if i else 'touchStart', (x - 60 - 10 * i, y - 6 * i), (x + 60 - 10 * i, y - 6 * i))
+            page.wait_for_timeout(16)
+        finger.send('touchEnd')
+        page.wait_for_timeout(100)
+        s1 = ev(wrap)
+        self.assertGreater(s1[0], s0[0] + 30)
+        self.assertGreater(s1[1], s0[1] + 15)
+        self.assertAlmostEqual(ev("KH.canvas.zoom"), z1, delta=z1 * 0.05)
+        # pinching in past the window's size snaps back to the fit
+        finger.pinch(x, y, 240, 40)
+        self.assertTrue(ev("KH.canvas.fitMode"))
+        self.assertAlmostEqual(ev("KH.canvas.zoom"), z0, 4)
+        self.assertEqual(ev("KH.canvas.sel.length"), 0)               # the fingers touched nothing on the slide
+        self.assertEqual(ev("KH.model.history.index"), steps)
+        self.assertEqual(errors, [])
+
+    def test_touch_slide_list_menus_and_panel(self):
+        page, errors, finger = self.phone('lists.html')
+        ev = page.evaluate
+        finger.tap('.nav-item[data-i="2"]')                           # a tap on a thumbnail shows that slide
+        self.assertEqual(ev("KH.model.cur"), 2)
+        self.assertEqual(ev("KH.$('.nav-item.current').getAttribute('data-i')"), '2')
+        # a long press and a drag move a slide; the list itself scrolls under a moving finger
+        ids = "KH.model.slides().map(function (s, i) { return s.id || (s.id = 's' + i); })"
+        order = ev(ids)
+        x, y = finger.at('.nav-item[data-i="0"]')
+        y2 = finger.at('.nav-item[data-i="2"]')[1]
+        finger.send('touchStart', (x, y))
+        page.wait_for_timeout(650)
+        for i in range(1, 9):
+            finger.send('touchMove', (x, y + (y2 - y + 10) * i / 8))
+            page.wait_for_timeout(16)
+        finger.send('touchEnd')
+        page.wait_for_timeout(150)
+        self.assertEqual(ev(ids), order[1:3] + order[:1] + order[3:])
+        # the File menu opens under a finger and its items work
+        finger.tap('#tb-file')
+        items = ev("Array.from(document.querySelectorAll('.popover .menu-item'), function (e) { return e.textContent; })")
+        self.assertTrue(any(s.startswith('Save') for s in items), items)
+        fits = ev("(()=>{var r=KH.$('.popover').getBoundingClientRect(); return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()")
+        self.assertTrue(fits)
+        finger.item('Keyboard Shortcuts')
+        self.assertEqual(ev("document.querySelectorAll('.popover').length"), 0)
+        self.assertEqual(ev("KH.$('#modal-layer .modal-head').textContent"), 'Keyboard shortcuts')
+        fits = ev("(()=>{var r=KH.$('.modal').getBoundingClientRect(); return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()")
+        self.assertTrue(fits)
+        ev("KH.toast('Something to say', 'error', 60000)")            # a message does not lie on the dialog's buttons
+        clear = ev("(()=>{var t=KH.$('.toast:last-child').getBoundingClientRect(), b=KH.$('.modal .mbtn').getBoundingClientRect(); return t.bottom<=b.top || t.top>=b.bottom})()")
+        self.assertTrue(clear)
+        finger.tap('.modal .mbtn')
+        self.assertEqual(ev("document.querySelectorAll('.modal').length"), 0)
+        finger.tap('.toast:last-child')                               # and a tap puts it away
+        self.assertEqual(ev("Array.from(document.querySelectorAll('.toast')).filter(function (t) { return /Something/.test(t.textContent); }).length"), 0)
+        finger.tap('#tb-file')
+        self.assertEqual(ev("document.querySelectorAll('.popover').length"), 1)
+        x, y = ev("(()=>{var w=KH.$('#canvas-wrap').getBoundingClientRect(), x=w.right-6, y=w.bottom-6; return document.elementFromPoint(x, y).closest('.popover') ? null : [x, y]})()")
+        finger.tap(x, y)                                              # a touch beside a menu closes it
+        self.assertEqual(ev("document.querySelectorAll('.popover, .modal').length"), 0)
+        # the panel under the slide: the inspector's tabs and the notes, folded away with the chevron
+        shown = "['#inspector', '#notes-pane'].map(function (q) { return KH.$(q).getClientRects().length > 0; })"
+        open_ = "document.documentElement.classList.contains('kh-panel-open')"
+        if not ev(open_):
+            finger.tap('#mb-panel-fold')
+        finger.tap('.tb-tab[data-tab="document"]')
+        self.assertEqual([ev("KH.inspector.tab"), ev(shown)], ['document', [True, False]])
+        finger.tap('.tb-tab[data-tab="notes"]')
+        self.assertEqual(ev(shown), [False, True])
+        self.assertEqual(ev("KH.$('#notes-pane').parentNode.id"), 'mb-panel-body')
+        tall = ev("KH.$('#canvas-wrap').offsetHeight")
+        finger.tap('#mb-panel-fold')
+        self.assertFalse(ev(open_))
+        self.assertGreater(ev("KH.$('#canvas-wrap').offsetHeight"), tall + 100)
+        finger.tap('.tb-tab[data-tab="format"]')                      # a tab of a folded panel opens it
+        self.assertTrue(ev(open_))
+        self.assertEqual([ev("KH.inspector.tab"), ev(shown)], ['format', [True, False]])
+        self.assertEqual(errors, [])
+
+    def test_app_bridge_plays_and_closes(self):
+        page, errors, finger = self.phone('app.html', app=True)
+        ev = page.evaluate
+        calls = "khCalls.filter(function (c) { return c[0] === '%s'; })"
+        self.assertTrue(ev("document.documentElement.classList.contains('kh-app') && KH.mobile.app"))
+        self.assertEqual(ev("KH.io.pathLabel(KH.model.file)"), 'On My iPhone > app.html')
+        state = ev(calls % 'send')[-1]
+        self.assertEqual(state[1], 'state')
+        self.assertEqual(sorted(state[2]), ['autosave', 'dirty', 'file'])
+        self.assertTrue(state[2]['file'].endswith('app.html'))
+        # the File menu leaves out what the app cannot do and shares instead of revealing
+        finger.tap('#tb-file')
+        items = ev("Array.from(document.querySelectorAll('.popover .menu-item'), function (e) { return e.firstChild.textContent; })")
+        self.assertEqual([s for s in items if re.search('Rehears|PDF|Standalone|Finder|Path|New Tab', s)], [], items)
+        finger.item('Share')
+        page.wait_for_timeout(700)
+        self.assertEqual(ev(calls % 'invoke')[-1], ['invoke', 'share', {'file': ev("KH.model.file")}])
+        # Play saves the deck and hands it to the app, which says where the show ended
+        make = "(()=>{var M=KH.model, e=M.create.shape({type:'rect',x:100,y:100,w:100,h:100}); e.id='%s'; M.add(e); M.history.push();})()"
+        ev("KH.nav.goto(1)")
+        ev(make % 'made1')
+        finger.tap('#tb-play')
+        page.wait_for_timeout(900)
+        self.assertEqual(ev(calls % 'invoke')[-1], ['invoke', 'play', {'url': '/files/app.html', 'slide': 2}])
+        self.assertEqual(ev("KH.model.cur"), 3)
+        with open(os.path.join(self.root, 'app.html'), encoding='utf-8') as f:
+            self.assertIn('id="made1"', f.read())
+        # the back button saves what is new, then asks the app to close the editor
+        ev(make % 'made2')
+        before = len(ev(calls % 'invoke'))
+        finger.tap('#mb-back')
+        page.wait_for_timeout(900)
+        done = ev(calls % 'invoke')[before:]
+        self.assertEqual(done, [['invoke', 'close', None]])
+        with open(os.path.join(self.root, 'app.html'), encoding='utf-8') as f:
+            self.assertIn('id="made2"', f.read())
+        self.assertFalse(ev(calls % 'send')[-1][2]['dirty'])
+        # the app's own commands: a notice, and a save before it goes to the background
+        ev("khCommand('notice', {text: 'Exported', kind: 'ok', ms: 4000})")
+        self.assertIn('Exported', ev("KH.$('#toast-layer').textContent"))
+        ev(make % 'made3')
+        ev("khCommand('save')")
+        page.wait_for_timeout(900)
+        with open(os.path.join(self.root, 'app.html'), encoding='utf-8') as f:
+            self.assertIn('id="made3"', f.read())
         self.assertEqual(errors, [])

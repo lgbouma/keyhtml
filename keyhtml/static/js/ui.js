@@ -6,9 +6,12 @@ KH.ui = (function () {
 
   U.init = function () {
     layer = KH.$('#popover-layer'); modalLayer = KH.$('#modal-layer');
-    document.addEventListener('mousedown', function (e) {
+    var away = function (e) {
       if (openPop && !openPop.contains(e.target) && !(openPop.anchor && openPop.anchor.contains(e.target))) U.closePopovers();
-    }, true);
+    };
+    document.addEventListener('mousedown', away, true);
+    // a finger too: iOS sends no mouse events at all for a tap on something that is not clickable
+    document.addEventListener('touchstart', away, { capture: true, passive: true });
     window.addEventListener('blur', function () { U.closePopovers(); });
   };
 
@@ -93,7 +96,7 @@ KH.ui = (function () {
       var input = h('input', { type: 'text', value: value || '' });
       var body = h('div', {}, h('div', { class: 'hint', style: { marginBottom: '6px' } }, label || ''), input);
       U.modal({ title: title, body: body, selectAll: true, onClose: function () { resolve(null); },
-        buttons: [{ label: 'Cancel' }, { label: 'OK', primary: true, action: function (api) { var v = input.value; api.close(); resolve(v); return false; } }] });
+        buttons: [{ label: 'Cancel' }, { label: 'OK', primary: true, action: function (api) { var v = input.value; resolve(v); api.close(); return false; } }] }); // the answer first: closing resolves null
     });
   };
   U.confirm = function (title, text, okLabel) {
@@ -306,7 +309,7 @@ KH.ui = (function () {
       h('div', { class: 'hint' }, 'Save changes to the deck file as you work.'),
       h('div', { class: 'set-row' }, check('Live preview of scripted HTML blocks', KH.preview.enabled, function (v) { KH.preview.setEnabled(v); })),
       h('div', { class: 'hint' }, 'Show blocks drawn by the deck\u2019s custom JavaScript as they will look when presenting.'),
-      h('div', { class: 'hint set-note' }, KH.desktop ? 'These settings belong to the app. They are not saved in the deck.' : 'These settings belong to this browser. They are not saved in the deck.'));
+      h('div', { class: 'hint set-note' }, KH.desktop || (KH.mobile && KH.mobile.app) ? 'These settings belong to the app. They are not saved in the deck.' : 'These settings belong to this browser. They are not saved in the deck.'));
     U.modal({ title: 'Settings', body: body, width: '440px' });
   };
 

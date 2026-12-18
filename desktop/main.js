@@ -14,6 +14,10 @@ const remote = require('./remote');
 
 const isMac = process.platform === 'darwin';
 const HIDDEN = !!process.env.KEYHTML_DESKTOP_HIDDEN; // tests: no window is shown
+/* The Mac App Store build (scripts/build-mas.sh, on Electron's "mas" build) runs in the App Sandbox: see
+   "folders the sandbox lets the app use" below. KEYHTML_DESKTOP_MAS makes any build behave like it (tests). */
+const MAS = !!process.mas || !!process.env.KEYHTML_DESKTOP_MAS;
+const HOME = MAS ? os.userInfo().homedir : os.homedir(); // in the sandbox os.homedir() is the app's container
 const PORT = parseInt(process.env.KEYHTML_DESKTOP_PORT, 10) || 47615; // kept from run to run: the editor's settings are stored per origin
 const REPO = path.join(__dirname, '..');
 const MANUAL_URL = 'https://github.com/lgbouma/keyhtml/blob/main/docs/manual.md';
@@ -72,10 +76,11 @@ function startBackend() {
     });
     backend.stderr.on('data', (b) => { err = (err + b).slice(-4000); if (!app.isPackaged) process.stderr.write(b); });
     backend.on('error', (e) => { if (!done) { done = true; reject(new Error('could not start ' + py.cmd + ': ' + e.message)); } });
+    const child = backend;
     backend.on('exit', (code) => {
-      backend = null;
+      if (backend === child) backend = null;
       if (!done) { done = true; return reject(new Error('the keyhtml server stopped (' + code + ')\n' + err)); }
-      if (!quitting) { dialog.showErrorBox('keyhtml', 'The keyhtml server stopped unexpectedly.\n\n' + err); app.exit(1); }
+      if (!quitting && !child.replaced) { dialog.showErrorBox('keyhtml', 'The keyhtml server stopped unexpectedly.\n\n' + err); app.exit(1); }
     });
   });
 }
@@ -92,6 +97,110 @@ function api(route, body) {
 const rel = (file) => file.replace(/^\/+/, ''); // the server's root is /
 const ours = (url) => !!origin && (url === origin || url.startsWith(origin + '/'));
 const isDeck = (file) => /\.html?$/i.test(file);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- folders the sandbox lets the app use (Mac App Store build)
+/* In the App Sandbox the app reads and writes only what the user chose in a panel, and the server with
+   it: a child process lives in the app's sandbox, and what the app is granted while the server runs
+   reaches the server too. A panel grants the chosen file, but a deck is more than its file: talk_assets/
+   beside it, and talk.html.bak and .tmp at each save. So before a deck is opened or written, the app makes
+   sure of the deck's folder: it asks the server to list it, and if that fails asks the user for the folder
+   (or one above it: once for all the decks in it). The grant comes with a security-scoped bookmark, kept
+   in desktop.json, which gives the access back at the next launch. */
+const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return path.resolve(p); } };
+const within = (dir, root) => dir === root || dir.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+const canUse = (dir) => { try { fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK); return true; } catch (e) { return false; } };
+function serverCanUse(dir) { // a folder that does not exist (404) is not the sandbox's doing
+  return api('/api/list?dir=' + encodeURIComponent(rel(dir))).then(() => true, (e) => e.status === 404);
+}
+/* At launch, before the server starts: take up the access of the folders granted earlier. A bookmark that
+   no longer works (the folder was moved or deleted) is dropped: the folder is asked for again when needed. */
+function restoreFolders() {
+  const all = Array.isArray(config.folders) ? config.folders : [];
+  config.folders = all.filter((f) => {
+    if (!f || typeof f.path !== 'string' || typeof f.bookmark !== 'string') return false;
+    try { app.startAccessingSecurityScopedResource(f.bookmark); } catch (e) { return false; }
+    return canUse(f.path);
+  });
+  if (config.folders.length !== all.length) saveConfig();
+}
+function rememberFolder(folder, bookmark) {
+  if (!bookmark) return; // no bookmark came with it: the access lasts until the app quits
+  const at = real(folder);
+  config.folders = config.folders.filter((f) => !within(real(f.path), at)).concat([{ path: folder, bookmark }]);
+  saveConfig();
+}
+/* Resolves to true once the server can work in the folder of `file`, asking the user if need be; to false
+   if the user declines. One question at a time: a second deck of the same folder then needs none. */
+let asking = Promise.resolve();
+function folderAccess(file, ed) {
+  if (!MAS) return Promise.resolve(true);
+  const p = asking.then(() => askFolder(path.resolve(file), ed));
+  asking = p.catch(() => {});
+  return p.catch((e) => { dialog.showErrorBox('keyhtml', e.message); return false; });
+}
+async function askFolder(file, ed) {
+  const dir = path.dirname(file);
+  if (await serverCanUse(dir)) return true;
+  if (!canUse(dir)) {
+    const q = await box(ed, { type: 'info', message: 'keyhtml needs access to the folder of ' + path.basename(file),
+      detail: 'A presentation keeps its pictures and movies in a folder beside it, and macOS lets keyhtml use only the folders you choose.\n\n' +
+        'Grant access to the folder “' + path.basename(dir) + '”, or to a folder above it, such as the one with all your presentations or your home folder: keyhtml then does not ask again for the presentations in it.',
+      buttons: ['Continue', 'Cancel'], defaultId: 0, cancelId: 1 });
+    if (q.response !== 0) return false;
+    for (;;) {
+      const o = { title: 'Grant Access', message: 'Grant keyhtml access to this folder, or to a folder above it', buttonLabel: 'Grant Access',
+        defaultPath: dir, properties: ['openDirectory'], securityScopedBookmarks: true };
+      const r = await (parentFor(ed) ? dialog.showOpenDialog(ed.win, o) : dialog.showOpenDialog(o));
+      if (r.canceled || !r.filePaths.length) return false;
+      rememberFolder(r.filePaths[0], (r.bookmarks || [])[0]);
+      if (within(real(dir), real(r.filePaths[0]))) break;
+      const again = await box(ed, { type: 'warning', message: path.basename(file) + ' is not in the folder “' + path.basename(r.filePaths[0]) + '”',
+        detail: 'Choose the folder ' + dir + ', or a folder above it.', buttons: ['Choose Again', 'Cancel'], defaultId: 0, cancelId: 1 });
+      if (again.response !== 0) return false;
+    }
+    if (await serverCanUse(dir)) return true;
+  }
+  // The app has the access and the server does not: a server started now gets it.
+  if (canUse(dir)) { await restartBackend(); if (await serverCanUse(dir)) return true; }
+  throw new Error('macOS did not give keyhtml access to the folder ' + dir + '.');
+}
+/* Stop the server and start it again at the same address, without the open windows noticing: their
+   requests wait until the new server answers. Before the old one goes, the requests under way get a
+   moment to finish (a save, an upload; not the files a deck is showing, which the page loads again). */
+let held = null; // while the server restarts: the requests waiting for it
+const underway = new Set();
+function watchRequests() {
+  const wr = session.defaultSession.webRequest, filter = { urls: [origin + '/*'] };
+  const counts = (d) => d.method !== 'GET' || d.url.startsWith(origin + '/api/');
+  wr.onBeforeRequest(filter, (d, cb) => {
+    const go = () => { if (counts(d)) underway.add(d.id); cb({}); };
+    if (held) held.push(go); else go();
+  });
+  wr.onCompleted(filter, (d) => underway.delete(d.id));
+  wr.onErrorOccurred(filter, (d) => underway.delete(d.id));
+}
+async function restartBackend() {
+  if (held || !backend) return;
+  held = [];
+  try {
+    for (const t0 = Date.now(); underway.size && Date.now() - t0 < 5000;) await sleep(40);
+    for (let tries = 0; ; tries++) {
+      const old = backend;
+      if (old) { old.replaced = true; await new Promise((resolve) => { old.once('exit', resolve); old.kill(); }); }
+      if ((await startBackend()) === origin) break;
+      if (tries > 4) throw new Error('port ' + PORT + ' is taken'); // it went to someone else meanwhile
+      await sleep(300);
+    }
+  } catch (e) { // as when the server stops by itself: without it no window can work
+    dialog.showErrorBox('keyhtml', 'The keyhtml server could not be started again.\n\n' + e.message);
+    app.exit(1);
+  } finally {
+    const waiting = held; held = null;
+    waiting.forEach((go) => go());
+  }
+}
+if (HIDDEN) global.khTest = { restartBackend, serverPid: () => (backend ? backend.pid : 0) };
 
 // ---------------------------------------------------------------- editor windows
 function editorOf(win) {
@@ -191,6 +300,7 @@ function titleOf(ed) {
 // ---------------------------------------------------------------- decks on another machine (remote.js)
 const box = (ed, o) => (parentFor(ed) ? dialog.showMessageBox(ed.win, o) : dialog.showMessageBox(o));
 async function openRemote(spec, into) {
+  if (MAS) { dialog.showErrorBox('Open through SSH', 'The App Store version of keyhtml cannot run ssh: macOS keeps it away from your ssh keys.'); return null; }
   let r;
   try { r = remote.parse(spec); } catch (e) { dialog.showErrorBox('Open through SSH', e.message); return null; }
   const local = remote.localPath(sshRoot(), r);
@@ -250,16 +360,22 @@ function cmdOpenSsh() {
   if (ed) send('openSsh', null, ed); else if (origin) createEditor(''); // the welcome window has the button
 }
 
+/* Open decks, each as openDeck does. In the Mac App Store build one after the other, each once the
+   server can use its folder (folderAccess): a deck whose folder the user does not grant is left out. */
+async function openDecks(files, into) {
+  if (!MAS) { files.forEach((f) => openDeck(f, into)); return; }
+  for (const f of files) if (await folderAccess(f, into)) openDeck(f, into);
+}
 function openFiles(files) {
   files = files.filter((f) => isDeck(f));
   if (!app.isReady() || !origin) { pendingFiles = pendingFiles.concat(files); return; }
-  files.forEach((f) => openDeck(f));
+  openDecks(files);
 }
 function parentFor(ed) { return ed && !ed.win.isDestroyed() ? ed.win : undefined; }
 function startDir(ed) {
   if (ed && ed.file) return path.dirname(ed.file);
   const last = recents()[0];
-  return last ? path.dirname(last) : app.getPath('documents');
+  return last ? path.dirname(last) : (MAS ? path.join(HOME, 'Documents') : app.getPath('documents'));
 }
 
 // ---------------------------------------------------------------- file commands
@@ -269,7 +385,7 @@ async function cmdOpen(ed) {
   const args = [{ title: 'Open', defaultPath: startDir(ed), filters: HTML, properties: ['openFile', 'multiSelections'] }];
   if (parentFor(ed)) args.unshift(parentFor(ed));
   const r = await dialog.showOpenDialog(...args);
-  if (!r.canceled) r.filePaths.forEach((f) => openDeck(f, ed));
+  if (!r.canceled) await openDecks(r.filePaths, ed);
 }
 async function cmdNew(ed) {
   ed = ed || focusedEditor();
@@ -283,6 +399,7 @@ async function cmdNew(ed) {
   for (const other of editors.values()) {
     if (other.file === file) { dialog.showErrorBox('keyhtml', path.basename(file) + ' is open in another window.'); return; }
   }
+  if (!(await folderAccess(file, ed))) return;
   if (fs.existsSync(file)) await shell.trashItem(file); // "Replace" in the panel: start from an empty deck
   openDeck(file, ed);
 }
@@ -293,6 +410,7 @@ async function saveAsPanel(ed, current) {
   for (const other of editors.values()) {
     if (other !== ed && other.file === file) { dialog.showErrorBox('keyhtml', path.basename(file) + ' is open in another window.'); return ''; }
   }
+  if (!(await folderAccess(file, ed))) return '';
   return file;
 }
 async function cmdImportPptx(ed) {
@@ -304,7 +422,8 @@ async function cmdImportPptx(ed) {
     defaultPath: startDir(ed), filters: [{ name: 'PowerPoint', extensions: ['pptx'] }], properties: ['openFile'] });
   if (a.canceled) return;
   const pptx = a.filePaths[0];
-  let pdf = null;
+  if (!(await folderAccess(pptx, ed))) return; // the deck is written beside the .pptx
+  let pdf = null, pdfCopy = null;
   const q = await box({ type: 'question', message: 'Is there a PDF export of the same deck?',
     detail: 'From Keynote, also export the deck as a PDF (one page per slide). The import uses it to recover highlighted text and the exact position of labels.',
     buttons: ['Choose PDF…', 'Import Without', 'Cancel'], defaultId: 0, cancelId: 2 });
@@ -313,6 +432,11 @@ async function cmdImportPptx(ed) {
     const b = await pick({ title: 'PDF export of ' + path.basename(pptx), defaultPath: path.dirname(pptx), filters: [{ name: 'PDF', extensions: ['pdf'] }], properties: ['openFile'] });
     if (b.canceled) return;
     pdf = b.filePaths[0];
+    if (MAS && path.dirname(pdf) !== path.dirname(pptx)) { // a file from some other folder: the server reads a copy the sandbox surely lets it read
+      pdfCopy = fs.mkdtempSync(path.join(app.getPath('temp'), 'keyhtml-pdf-'));
+      fs.copyFileSync(pdf, path.join(pdfCopy, path.basename(pdf)));
+      pdf = path.join(pdfCopy, path.basename(pdf));
+    }
   }
   const run = (force) => api('/api/pptximport', { pptx: rel(pptx), pdf: pdf ? rel(pdf) : null, force });
   if (parent) parent.setProgressBar(2);
@@ -330,6 +454,7 @@ async function cmdImportPptx(ed) {
     return;
   } finally {
     if (parent && !parent.isDestroyed()) parent.setProgressBar(-1);
+    if (pdfCopy) fs.rmSync(pdfCopy, { recursive: true, force: true });
   }
   const notes = res.warnings.slice(0, 8);
   if (!res.ffmpeg) notes.push('ffmpeg was not found: movies were copied unchanged.');
@@ -450,7 +575,7 @@ function buildMenu() {
     { label: 'File', submenu: [
       { label: 'New…', accelerator: 'CmdOrCtrl+N', click: () => cmdNew() },
       { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: () => cmdOpen() },
-      { label: 'Open through SSH…', click: () => cmdOpenSsh() },
+      ...(MAS ? [] : [{ label: 'Open through SSH…', click: () => cmdOpenSsh() }]), // the sandbox has no ssh keys
       ...(isMac ? [{ label: 'Open Recent', role: 'recentDocuments', submenu: [{ label: 'Clear Menu', role: 'clearRecentDocuments' }] }] : []),
       sep,
       { label: 'Close', role: 'close' },
@@ -461,7 +586,7 @@ function buildMenu() {
       c('Export to PDF…', 'exportPdf'),
       c('Export Standalone HTML…', 'exportStandalone'),
       sep,
-      c('Insert File from Path…', 'importPath'),
+      ...(MAS ? [] : [c('Insert File from Path…', 'importPath')]), // the sandbox only gives files chosen in a panel
       c(isMac ? 'Reveal in Finder' : 'Show in Folder', 'reveal'),
       c('Open in Browser', 'browser'),
       ...(isMac ? [] : [sep, c('Settings…', 'settings'), { role: 'quit' }]),
@@ -541,7 +666,7 @@ function senderEditor(e) {
   if (!ed || e.senderFrame !== e.sender.mainFrame || !ours(e.senderFrame.url)) return null;
   return ed;
 }
-ipcMain.on('kh:boot', (e) => { e.returnValue = senderEditor(e) ? { home: os.homedir(), version: app.getVersion(), sshRoot: sshRoot() } : null; });
+ipcMain.on('kh:boot', (e) => { e.returnValue = senderEditor(e) ? { home: HOME, version: app.getVersion(), sshRoot: sshRoot(), mas: MAS } : null; });
 ipcMain.on('kh:send', (e, name, arg) => {
   const ed = senderEditor(e);
   if (!ed || name !== 'state' || !arg) return;
@@ -561,13 +686,14 @@ ipcMain.handle('kh:invoke', async (e, name, arg) => {
     case 'open': return cmdOpen(ed);
     case 'new': return cmdNew(ed);
     case 'importPptx': return cmdImportPptx(ed);
-    case 'openPath': return void openDeck(String(arg), ed);
+    case 'openPath': return void (await openDecks([String(arg)], ed));
     case 'openSsh': return void (await openRemote(String(arg), ed));
     case 'recents': return recents();
     case 'saveAsPanel': return saveAsPanel(ed, arg ? String(arg) : '');
     case 'beginShow': return beginShow(ed);
     case 'exportPdf': return exportPdf(ed, arg);
     case 'openInBrowser': return void shell.openExternal(require('url').pathToFileURL(ed.file).href);
+    case 'reveal': return void shell.showItemInFolder(ed.file); // Mac App Store build: the server's `open -R` is not for the sandbox
     case 'closeNow': ed.closing = true; ed.win.close(); if (quitting) app.quit(); return null;
     default: throw new Error('unknown request ' + name);
   }
@@ -588,7 +714,11 @@ app.on('activate', () => { if (origin && !editors.size) createEditor(''); });
 app.on('will-quit', () => { quitting = true; if (backend) backend.kill(); });
 
 const argvFiles = (argv) => argv.slice(app.isPackaged ? 1 : 2).filter((a) => !a.startsWith('-') && isDeck(a)).map((a) => path.resolve(a));
-if (!app.requestSingleInstanceLock()) {
+/* Electron's Mac App Store build keeps the lock's socket in a folder of a fixed name (tmp/S in the
+   container). An app that was killed leaves it behind, and the next launch is then refused the lock
+   once, while Electron clears the folder: so there, ask a second time. */
+const singleInstance = () => app.requestSingleInstanceLock() || (!!process.mas && app.requestSingleInstanceLock());
+if (!singleInstance()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv, cwd) => {
@@ -598,20 +728,25 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     loadConfig();
+    if (MAS) restoreFolders();
     app.setAboutPanelOptions({ applicationName: 'keyhtml', applicationVersion: app.getVersion(), copyright: 'A Keynote-style editor for HTML slide decks.', website: 'https://github.com/lgbouma/keyhtml' });
     buildMenu();
     try {
       origin = await startBackend();
     } catch (err) {
-      dialog.showErrorBox('keyhtml could not start', err.message);
+      if (HIDDEN) console.error('keyhtml could not start: ' + err.message); else dialog.showErrorBox('keyhtml could not start', err.message);
       return app.exit(1);
     }
     session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [origin + '/*'] }, (d, cb) => {
       d.requestHeaders['X-Keyhtml-Token'] = token;
       cb({ requestHeaders: d.requestHeaders });
     });
+    if (MAS) watchRequests();
     const files = pendingFiles.concat(argvFiles(process.argv));
     pendingFiles = [];
-    if (files.length) files.forEach((f) => openDeck(f)); else createEditor('');
+    if (MAS) { // each deck once its folder is granted; with none granted, the welcome window
+      await openDecks(files);
+      if (!editors.size) createEditor('');
+    } else if (files.length) files.forEach((f) => openDeck(f)); else createEditor('');
   });
 }

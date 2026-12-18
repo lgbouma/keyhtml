@@ -44,7 +44,7 @@ KH.desktop = (function () {
       h('div', { style: { display: 'flex', gap: '8px', marginBottom: '14px' } },
         h('button', { class: 'mbtn primary', onclick: function () { D.invoke('new'); } }, 'New Presentation…'),
         h('button', { class: 'mbtn', onclick: function () { D.invoke('open'); } }, 'Open…'),
-        h('button', { class: 'mbtn', onclick: function () { commands.openSsh(); } }, 'Open through SSH…'),
+        B.mas ? null : h('button', { class: 'mbtn', onclick: function () { commands.openSsh(); } }, 'Open through SSH…'),
         h('button', { class: 'mbtn', onclick: function () { D.invoke('importPptx'); } }, 'Import PowerPoint…')),
       h('div', { style: { fontWeight: '600', marginBottom: '4px' } }, 'Recent'), list,
       h('div', { class: 'hint' }, 'A presentation is a plain .html file with its pictures and movies in a folder beside it. Other .html slide decks are imported: each <section> becomes a slide.'));
@@ -105,6 +105,7 @@ KH.desktop = (function () {
     rehearse: function (fromStart) { IO.rehearse(!!fromStart); },
     // a deck on another machine: the app mirrors it here and keeps the two in step (desktop/remote.js)
     openSsh: function () {
+      if (B.mas) return;
       var last = ''; try { last = localStorage.getItem('kh-ssh-last') || ''; } catch (e) {}
       U.prompt('Open through SSH', 'The deck on the other machine, as user@host:/path/to/deck.html. Uses your ssh keys and ~/.ssh/config; the deck is edited there, with a working copy on this Mac.', last).then(function (v) {
         v = (v || '').trim(); if (!v) return;
@@ -136,6 +137,18 @@ KH.desktop = (function () {
     if (!M.file && needsDeck.test(name)) return;
     try { fn(arg); } catch (e) { console.error('menu command ' + name, e); }
   });
+
+  // ------------------------------------------------------------ the Mac App Store build
+  /* There the app and its server run in the App Sandbox, which gives them the files and folders the user
+     chose in a panel and nothing else (desktop/main.js asks for the deck's folder). What cannot work is
+     not offered: a file named by its path, and Open through SSH (above). The Finder is asked by the app:
+     the server's own way (`open -R`) is not for the sandbox. */
+  function masInit() {
+    IO.reveal = function () { return D.invoke('reveal').catch(function (e) { KH.toast(e.message, 'error'); }); };
+    var menu = U.menu;
+    U.menu = function (items) { return menu(items.filter(function (it) { return it.id !== 'importPath' && it.action !== KH.toolbar.importPath; })); };
+    commands.importPath = function () {};
+  }
 
   // ------------------------------------------------------------ the editor's file and play actions
   D.init = function () {
@@ -170,6 +183,7 @@ KH.desktop = (function () {
     IO.playInTab = function () {
       return IO.save({ quiet: true }).then(function () { return D.invoke('openInBrowser', D.abs(M.file)); });
     };
+    if (B.mas) masInit();
     IO.print = function () {
       return IO.save({ quiet: true }).then(function () {
         IO.status('Exporting PDF…');

@@ -941,13 +941,24 @@ KH.inspector = (function () {
     body.appendChild(adv);
 
     var act = sec('Actions');
-    act.appendChild(btn('▶ Play from start', function () { KH.io.play(true); }, 'block'));
-    act.appendChild(btn('Print / save as PDF…', KH.io.print, 'block'));
-    act.appendChild(btn('Export standalone HTML…', KH.io.exportStandalone, 'block'));
-    act.appendChild(btn('Save a copy as…', KH.io.saveAs, 'block'));
-    if (KH.info && KH.info.platform === 'darwin') act.appendChild(btn('Reveal in Finder', KH.io.reveal, 'block'));
-    act.appendChild(hint('File: ' + (M.file || '—') + (KH.info ? '\nRoot: ' + KH.info.root + '\nPDF converter: ' + (KH.info.pdf_backend || 'none') : '')));
+    I.docActions().forEach(function (a) { act.appendChild(btn(a.label, a.action, 'block')); });
+    act.appendChild(hint(I.docInfo()));
     body.appendChild(act);
   }
+  /* The buttons and the note at the foot of the Document tab. The phone app (js/mobile.js), which cannot
+     do all of this, drops and replaces actions by id. */
+  I.docActions = function () {
+    var a = [
+      { id: 'playStart', label: '▶ Play from start', action: function () { KH.io.play(true); } },
+      { id: 'pdf', label: 'Print / save as PDF…', action: KH.io.print },
+      { id: 'standalone', label: 'Export standalone HTML…', action: KH.io.exportStandalone },
+      { id: 'saveAs', label: 'Save a copy as…', action: KH.io.saveAs },
+    ];
+    if (KH.info && KH.info.platform === 'darwin') a.push({ id: 'reveal', label: 'Reveal in Finder', action: KH.io.reveal });
+    return a;
+  };
+  I.docInfo = function () {
+    return 'File: ' + (M.file || '—') + (KH.info ? '\nRoot: ' + KH.info.root + '\nPDF converter: ' + (KH.info.pdf_backend || 'none') : '');
+  };
   return I;
 })();

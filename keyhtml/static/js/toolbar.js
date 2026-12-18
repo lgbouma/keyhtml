@@ -7,13 +7,13 @@ KH.toolbar = (function () {
 
   TB.init = function () {
     KH.$$('.tb-icon[data-icon]').forEach(function (i) { i.innerHTML = KH.icon(i.getAttribute('data-icon')); });
-    on('#tb-file', function (e) { KH.ui.dropdown(e.currentTarget, fileMenu()); });
+    on('#tb-file', function (e) { KH.ui.dropdown(e.currentTarget, TB.fileMenu()); });
     on('#tb-undo', function () { M.history.undo(); });
     on('#tb-redo', function () { M.history.redo(); });
     on('#tb-addslide', function (e) { KH.ui.layoutPicker(e.currentTarget); });
     on('#tb-text', TB.insertText);
     on('#tb-shape', function (e) { KH.ui.shapePicker(e.currentTarget); });
-    on('#tb-media', function (e) { KH.ui.dropdown(e.currentTarget, mediaMenu()); });
+    on('#tb-media', function (e) { KH.ui.dropdown(e.currentTarget, TB.mediaMenu()); });
     on('#tb-math', function () { if (KH.text.editing) KH.text.exit(); KH.ui.editEquation(); });
     on('#tb-code', function () { if (KH.text.editing) KH.text.exit(); KH.ui.editCode(); });
     on('#tb-table', TB.insertTable);
@@ -43,36 +43,38 @@ KH.toolbar = (function () {
     KH.$('#tb-undo').disabled = !M.history.canUndo();
     KH.$('#tb-redo').disabled = !M.history.canRedo();
   }
-  function fileMenu() {
+  /* The File and Media menus. The ids are for hosts that cannot do everything a browser on the server's
+     machine can: the phone app (js/mobile.js) drops and replaces items by id. */
+  TB.fileMenu = function () {
     return [
-      { label: 'New / Open…', shortcut: '⌘O', action: function () { KH.ui.openDialog(); } },
-      { label: 'Save', shortcut: '⌘S', action: function () { KH.io.save(); } },
-      { label: 'Save a Copy As…', action: function () { KH.io.saveAs(); } },
+      { id: 'open', label: 'New / Open…', shortcut: '⌘O', action: function () { KH.ui.openDialog(); } },
+      { id: 'save', label: 'Save', shortcut: '⌘S', action: function () { KH.io.save(); } },
+      { id: 'saveAs', label: 'Save a Copy As…', action: function () { KH.io.saveAs(); } },
       { sep: true },
-      { label: 'Play from Start', action: function () { KH.io.play(true); } },
-      { label: 'Play from Current Slide', shortcut: '⌥⌘P', action: function () { KH.io.play(); } },
-      { label: 'Play in a Browser Tab', action: function () { KH.io.playInTab(); } },
-      { label: 'Rehearse from Start', action: function () { KH.io.rehearse(true); } },
-      { label: 'Rehearse from Current Slide', action: function () { KH.io.rehearse(); } },
-      { label: 'Print / Save as PDF…', action: function () { KH.io.print(); } },
-      { label: 'Export Standalone HTML…', action: function () { KH.io.exportStandalone(); } },
+      { id: 'playStart', label: 'Play from Start', action: function () { KH.io.play(true); } },
+      { id: 'play', label: 'Play from Current Slide', shortcut: '⌥⌘P', action: function () { KH.io.play(); } },
+      { id: 'playTab', label: 'Play in a Browser Tab', action: function () { KH.io.playInTab(); } },
+      { id: 'rehearseStart', label: 'Rehearse from Start', action: function () { KH.io.rehearse(true); } },
+      { id: 'rehearse', label: 'Rehearse from Current Slide', action: function () { KH.io.rehearse(); } },
+      { id: 'pdf', label: 'Print / Save as PDF…', action: function () { KH.io.print(); } },
+      { id: 'standalone', label: 'Export Standalone HTML…', action: function () { KH.io.exportStandalone(); } },
       { sep: true },
-      { label: 'Insert File from Path…', action: TB.importPath },
-      { label: 'Reveal in Finder', action: function () { KH.io.reveal(); } },
+      { id: 'importPath', label: 'Insert File from Path…', action: TB.importPath },
+      { id: 'reveal', label: 'Reveal in Finder', action: function () { KH.io.reveal(); } },
       { sep: true },
-      { label: 'Settings…', action: function () { KH.ui.settings(); } },
-      { label: 'Keyboard Shortcuts…', shortcut: '⌘/', action: function () { KH.ui.shortcuts(); } },
+      { id: 'settings', label: 'Settings…', action: function () { KH.ui.settings(); } },
+      { id: 'shortcuts', label: 'Keyboard Shortcuts…', shortcut: '⌘/', action: function () { KH.ui.shortcuts(); } },
     ];
-  }
-  function mediaMenu() {
+  };
+  TB.mediaMenu = function () {
     return [
-      { label: 'Image or PDF…', action: function () { KH.io.pickFiles('image/*,.pdf,.svg', true); } },
-      { label: 'Movie or Audio…', action: function () { KH.io.pickFiles('video/*,audio/*', true); } },
-      { label: 'From File Path…', action: TB.importPath },
+      { id: 'image', label: 'Image or PDF…', action: function () { KH.io.pickFiles('image/*,.pdf,.svg', true); } },
+      { id: 'movie', label: 'Movie or Audio…', action: function () { KH.io.pickFiles('video/*,audio/*', true); } },
+      { id: 'importPath', label: 'From File Path…', action: TB.importPath },
       { sep: true },
-      { label: 'Tip: drag files onto the slide or paste a screenshot', disabled: true },
+      { id: 'tip', label: 'Tip: drag files onto the slide or paste a screenshot', disabled: true },
     ];
-  }
+  };
   TB.importPath = function () {
     KH.ui.prompt('Insert from path', 'Absolute path of an image, PDF or movie. The file is copied into the deck’s assets folder.', '').then(function (p) {
       if (p && p.trim()) KH.io.importPath(p.trim());
